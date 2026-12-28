@@ -321,7 +321,8 @@ void SetParameter()
 
 // the gas in the ghost zones is fixed to the initial condition
    if ( CR_Streaming_BC == CR_BC_GRAD_OUTFLOW  &&
-        ( CR_Streaming_Test == CR_IC_CLOUD  ||  CR_Streaming_Test == CR_IC_SHOCKTUBE  ||  CR_SOURCE ) )
+        ( CR_Streaming_Test == CR_IC_CLOUD  ||  CR_Streaming_Test == CR_IC_SHOCKTUBE  ||
+          CR_Streaming_Test == CR_IC_SOUNDWAVE  ||  CR_SOURCE ) )
       Aux_Error( ERROR_INFO, "CR_Streaming_BC = %d requires a uniform gas with CR_SOURCE = 0 !!\n", CR_Streaming_BC );
 
    if ( CR_Streaming_BC != CR_BC_FIXED )
@@ -390,10 +391,10 @@ void SetParameter()
    {
       Aux_Message( stdout, "=============================================================================\n" );
       Aux_Message( stdout, "  test problem ID        = %d\n",     TESTPROB_ID            );
-      Aux_Message( stdout, "  CR_Streaming_Test      = %d\n",    CR_Streaming_Test      );
-      Aux_Message( stdout, "  CR_Streaming_Ndim      = %d\n",    CR_Streaming_Ndim      );
-      Aux_Message( stdout, "  CR_Streaming_Dir       = %d\n",    CR_Streaming_Dir       );
-      Aux_Message( stdout, "  CR_Streaming_BC        = %d\n",    CR_Streaming_BC        );
+      Aux_Message( stdout, "  CR_Streaming_Test      = %d\n",     CR_Streaming_Test      );
+      Aux_Message( stdout, "  CR_Streaming_Ndim      = %d\n",     CR_Streaming_Ndim      );
+      Aux_Message( stdout, "  CR_Streaming_Dir       = %d\n",     CR_Streaming_Dir       );
+      Aux_Message( stdout, "  CR_Streaming_BC        = %d\n",     CR_Streaming_BC        );
       Aux_Message( stdout, "  CR_Streaming_B_theta   = %14.7e\n", CR_Streaming_B_theta   );
       Aux_Message( stdout, "  CR_Streaming_B_phi     = %14.7e\n", CR_Streaming_B_phi     );
       Aux_Message( stdout, "  CR_Streaming_FlowV     = %14.7e\n", CR_Streaming_FlowV     );
@@ -411,7 +412,7 @@ void SetParameter()
       Aux_Message( stdout, "  CR_Streaming_PgasR     = %14.7e\n", CR_Streaming_PgasR     );
       Aux_Message( stdout, "  CR_Streaming_EcL       = %14.7e\n", CR_Streaming_EcL       );
       Aux_Message( stdout, "  CR_Streaming_EcR       = %14.7e\n", CR_Streaming_EcR       );
-      Aux_Message( stdout, "  CR_Streaming_FcInit    = %d\n",    CR_Streaming_FcInit    );
+      Aux_Message( stdout, "  CR_Streaming_FcInit    = %d\n",     CR_Streaming_FcInit    );
       Aux_Message( stdout, "=============================================================================\n" );
    }
 

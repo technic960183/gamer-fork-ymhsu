@@ -2,38 +2,52 @@
 
 
 
+// initial conditions
 // =======================================================================================
-// CR_Streaming_Test : test problems (Jiang & Oh 2018, Sec 4)
-// =======================================================================================
-#define CR_TEST_TRIANGULAR_1D     0     // Sec 4.1.1 : 1D triangular Ec profile             (streaming)
-#define CR_TEST_GAUSSIAN_1D       1     // Sec 4.1.1 / 4.1.4 : 1D Gaussian Ec               (streaming or diffusion)
-#define CR_TEST_GAUSSIAN_2D       2     // Sec 4.1.2 / 4.1.5 : 2D Gaussian Ec, diagonal B   (streaming or anisotropic diffusion)
-#define CR_TEST_CIRCLE_2D         3     // Sec 4.1.5 : 2D ring Ec, circular B               (anisotropic diffusion)
-#define CR_TEST_BOTTLENECK_1D     4     // Sec 4.1.3 : 1D density cloud, CR injected from the -x boundary
-#define CR_TEST_WAVE_1D           5     // Sec 4.2.1 : 1D CR-driven wave                    (full MHD + CR coupling)
-#define CR_TEST_BLAST_2D          6     // Sec 4.2.3 : 2D CR-driven blast wave              (full MHD + CR coupling)
-// -- ports of the classic (COSMIC_RAY) tests for comparing CR_E with CRay --
-#define CR_TEST_CLASSIC_DIFFUSION 7     // classic CR_Diffusion : Gaussian Ec, uniform B||x
-#define CR_TEST_CLASSIC_SHOCKTUBE 8     // classic CR_ShockTube : CR-hydro shock, CR locked to gas (high opacity + CR_SOURCE)
-#define CR_TEST_CLASSIC_SOUNDWAVE 9     // classic CR_SoundWave : CR-modified acoustic wave, CR locked to gas
-// -- Jiang & Oh 2018 tests (cont.) --
-#define CR_TEST_PAPER_SHOCK      10     // Sec 4.2.2 : colliding-flow CR-modified shock (Fig. 11)
-#define CR_TEST_BLAST_3D         11     // 3D version of Sec 4.2.3; B direction set by CR_Streaming_B_theta/B_phi
+#define CR_IC_TRIANGLE      0     // triangular Ec profile
+#define CR_IC_GAUSSIAN      1     // Gaussian Ec profile
+#define CR_IC_RING          2     // Ec arc in a circular B field
+#define CR_IC_TOPHAT        3     // top-hat Ec profile
+#define CR_IC_CLOUD         4     // dense cloud
+#define CR_IC_WAVE          5     // sinusoidal Ec
+#define CR_IC_SOUNDWAVE     6     // CR-modified acoustic wave
+#define CR_IC_SHOCKTUBE     7     // left/right states
+#define CR_IC_COLLIDE       8     // converging flows
+
+// user boundary conditions
+#define CR_BC_FIXED         0     // ghost zones = initial condition
+#define CR_BC_GRAD_OUTFLOW  1     // gradient-preserving CR outflow (x faces)
+#define CR_BC_INJECTION     2     // fixed Ec and reflected CR flux (-x face)
 
 
 // problem-specific global variables
 // =======================================================================================
-static int    CR_Streaming_Test;           // test selector (one of the CR_TEST_* macros above)
-static int    CR_Streaming_Dir;            // streaming/wave axis for the 1D tests
-                                           // (0/1/2 = x/y/z; 3 = (1,1,1) for CR_TEST_CLASSIC_SOUNDWAVE only)
-static double CR_Streaming_FlowV;          // uniform flow velocity along CR_Streaming_Dir (Sec 4.1.4)
-                                           // --> inflow speed for CR_TEST_PAPER_SHOCK (paper: 10)
-static double CR_Streaming_Ec0;            // uniform Ec for CR_TEST_PAPER_SHOCK (paper: 1, 50, or 200)
-static int    CR_Streaming_FcInit;         // initial Fc for CR_TEST_PAPER_SHOCK: 1 = advective (4/3)*v*Ec (paper),
-                                           // 0 = zero (no flux jump at the collision at t = 0)
-static double CR_Streaming_B_theta;        // CR_TEST_BLAST_3D: polar angle of B from +z (deg)
-static double CR_Streaming_B_phi;          // CR_TEST_BLAST_3D: azimuthal angle of B from +x (deg)
-static int    CR_Streaming_GradOutflowBC;  // gradient-preserving CR outflow BC on the x faces (see GradOutflowBC())
+static int    CR_Streaming_Test;           // initial condition (CR_IC_*)
+static int    CR_Streaming_Ndim;           // dimensionality of the radial Ec profiles (triangle/Gaussian/top-hat)
+static int    CR_Streaming_Dir;            // axis of the flow, the 1D radial profiles, and the sound wave
+                                           // (0/1/2 = x/y/z; 3 = (1,1,1) for the sound wave only)
+static int    CR_Streaming_BC;             // user boundary condition (CR_BC_*)
+static double CR_Streaming_B_theta;        // polar angle of B from +z (deg)
+static double CR_Streaming_B_phi;          // azimuthal angle of B from +x (deg)
+static double CR_Streaming_FlowV;          // flow velocity along CR_Streaming_Dir (inflow speed for converging flows)
+static double CR_Streaming_Rho0;           // background gas density
+static double CR_Streaming_Rho1;           // cloud density
+static double CR_Streaming_Pgas0;          // background gas pressure
+static double CR_Streaming_Ec0;            // background CR energy density
+static double CR_Streaming_Ec1;            // CR energy density amplitude (injected Ec for CR_BC_INJECTION)
+static double CR_Streaming_Pos;            // x position of the cloud or the discontinuity
+static double CR_Streaming_Width;          // size of the triangle/Gaussian/top-hat/cloud
+static double CR_Streaming_dV;             // velocity amplitude of the sound wave
+static double CR_Streaming_RhoL;           // left/right states of the shock tube
+static double CR_Streaming_RhoR;
+static double CR_Streaming_PgasL;
+static double CR_Streaming_PgasR;
+static double CR_Streaming_EcL;
+static double CR_Streaming_EcR;
+static int    CR_Streaming_FcInit;         // initial Fc of the converging flows: 1 = advective (4/3)*v*Ec, 0 = zero
+
+static double CR_Streaming_Axis[3];        // unit vector along CR_Streaming_Dir
+static double CR_Streaming_BDir[3];        // unit vector along the uniform B field
 // =======================================================================================
 
 
@@ -41,15 +55,11 @@ static int    CR_Streaming_GradOutflowBC;  // gradient-preserving CR outflow BC 
 #if ( MODEL == HYDRO  &&  defined CR_TWOMOMENT )
 void SetGridIC( real fluid[], const double x, const double y, const double z, const double Time,
                 const int lv, double AuxArray[] );
-void ShockBC( real Array[], const int ArraySize[], real fluid[], const int NVar_Flu,
-              const int GhostSize, const int idx[], const double pos[], const double Time,
-              const int lv, const int TFluVarIdxList[], double AuxArray[] );
-void GradOutflowBC( real Array[], const int ArraySize[], real fluid[], const int NVar_Flu,
-                    const int GhostSize, const int idx[], const double pos[], const double Time,
-                    const int lv, const int TFluVarIdxList[], double AuxArray[] );
+void UserBC( real Array[], const int ArraySize[], real fluid[], const int NVar_Flu,
+             const int GhostSize, const int idx[], const double pos[], const double Time,
+             const int lv, const int TFluVarIdxList[], double AuxArray[] );
 bool Flag_CR_Streaming( const int i, const int j, const int k, const int lv, const int PID, const double *Threshold );
 #endif
-
 
 
 
@@ -110,10 +120,6 @@ void Validate()
 //
 // Note        :  1. Invoked by SetParameter() to read parameters
 //                2. Invoked by Output_DumpData_Total_HDF5() using the function pointer Output_HDF5_InputTest_Ptr to store parameters
-//                3. If there is no problem-specific runtime parameter to load, add at least one parameter
-//                   to prevent an empty structure in HDF5_Output_t
-//                   --> Example:
-//                       LOAD_PARA( load_mode, "TestProb_ID", &TESTPROB_ID, TESTPROB_ID, TESTPROB_ID, TESTPROB_ID );
 //
 // Parameter   :  load_mode      : Mode for loading parameters
 //                                 --> LOAD_READPARA    : Read parameters from Input__TestProb
@@ -137,19 +143,64 @@ void LoadInputTestProb( const LoadParaMode_t load_mode, ReadPara_t *ReadPara, HD
 // --> note that VARIABLE, DEFAULT, MIN, and MAX must have the same data type
 // --> some handy constants (e.g., NoMin_int, Eps_float, ...) are defined in "include/ReadPara.h"
 // --> LOAD_PARA() is defined in "include/TestProb.h"
-// *****************************************************************************************************************************
-// LOAD_PARA( load_mode, "KEY_IN_THE_FILE",            &VARIABLE,                   DEFAULT,     MIN,              MAX               );
-// *****************************************************************************************************************************
-   LOAD_PARA( load_mode, "CR_Streaming_Test",          &CR_Streaming_Test,          0,           0,                11                );
-   LOAD_PARA( load_mode, "CR_Streaming_Dir",           &CR_Streaming_Dir,           0,           0,                3                 );
-   LOAD_PARA( load_mode, "CR_Streaming_FlowV",         &CR_Streaming_FlowV,         0.0,         NoMin_double,     NoMax_double      );
-   LOAD_PARA( load_mode, "CR_Streaming_Ec0",           &CR_Streaming_Ec0,           1.0,         Eps_double,       NoMax_double      );
-   LOAD_PARA( load_mode, "CR_Streaming_FcInit",        &CR_Streaming_FcInit,        1,           0,                1                 );
-   LOAD_PARA( load_mode, "CR_Streaming_GradOutflowBC", &CR_Streaming_GradOutflowBC, 0,           0,                1                 );
-   LOAD_PARA( load_mode, "CR_Streaming_B_theta",       &CR_Streaming_B_theta,       90.0,        NoMin_double,     NoMax_double      );
-   LOAD_PARA( load_mode, "CR_Streaming_B_phi",         &CR_Streaming_B_phi,         0.0,         NoMin_double,     NoMax_double      );
+// ******************************************************************************************************************************
+// LOAD_PARA( load_mode, "KEY_IN_THE_FILE",      &VARIABLE,                 DEFAULT,          MIN,              MAX               );
+// ******************************************************************************************************************************
+   LOAD_PARA( load_mode, "CR_Streaming_Test",    &CR_Streaming_Test,        0,                0,                8                 );
+   LOAD_PARA( load_mode, "CR_Streaming_Ndim",    &CR_Streaming_Ndim,        -1,               -1,               3                 );
+   LOAD_PARA( load_mode, "CR_Streaming_Dir",     &CR_Streaming_Dir,         0,                0,                3                 );
+   LOAD_PARA( load_mode, "CR_Streaming_BC",      &CR_Streaming_BC,          -1,               -1,               2                 );
+   LOAD_PARA( load_mode, "CR_Streaming_B_theta", &CR_Streaming_B_theta,     NoDef_double,     NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_B_phi",   &CR_Streaming_B_phi,       NoDef_double,     NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_FlowV",   &CR_Streaming_FlowV,       0.0,              NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_Rho0",    &CR_Streaming_Rho0,        NoDef_double,     Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_Rho1",    &CR_Streaming_Rho1,        1.0,              Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_Pgas0",   &CR_Streaming_Pgas0,       NoDef_double,     Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_Ec0",     &CR_Streaming_Ec0,         NoDef_double,     0.0,              NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_Ec1",     &CR_Streaming_Ec1,         NoDef_double,     0.0,              NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_Pos",     &CR_Streaming_Pos,         NoDef_double,     NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_Width",   &CR_Streaming_Width,       NoDef_double,     Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_dV",      &CR_Streaming_dV,          1.0e-6,           NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_RhoL",    &CR_Streaming_RhoL,        1.0,              Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_RhoR",    &CR_Streaming_RhoR,        0.2,              Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_PgasL",   &CR_Streaming_PgasL,       6.7e4,            Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_PgasR",   &CR_Streaming_PgasR,       2.4e2,            Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_EcL",     &CR_Streaming_EcL,         3.9e5,            0.0,              NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_EcR",     &CR_Streaming_EcR,         7.2e2,            0.0,              NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_FcInit",  &CR_Streaming_FcInit,      1,                0,                1                 );
 
 } // FUNCTION : LoadInputTestProb
+
+
+
+//-------------------------------------------------------------------------------------------------------
+// Function    :  SetDefault
+// Description :  Assign the default value to a parameter not set in Input__TestProb
+//
+// Parameter   :  Para  : Target parameter
+//                Value : Default value
+//
+// Return      :  Para
+//-------------------------------------------------------------------------------------------------------
+static void SetDefault( double &Para, const double Value )
+{
+   if ( Para == NoDef_double )   Para = Value;
+} // FUNCTION : SetDefault
+
+
+
+//-------------------------------------------------------------------------------------------------------
+// Function    :  SinDeg/CosDeg
+// Description :  Sine and cosine of an angle in degrees
+//
+// Note        :  CosDeg() is evaluated by SinDeg() so that cos(90) = 0 and cos(45) = sin(45) hold exactly
+//
+// Parameter   :  Deg : Angle in degrees
+//
+// Return      :  sin(Deg) or cos(Deg)
+//-------------------------------------------------------------------------------------------------------
+static double SinDeg( const double Deg )    { return std::sin( Deg*M_PI/180.0 ); }
+static double CosDeg( const double Deg )    { return SinDeg( 90.0 - Deg );       }
 
 
 
@@ -187,52 +238,116 @@ void SetParameter()
    delete ReadPara;
 
 // (1-2) set the default values
+   switch ( CR_Streaming_Test )
+   {
+      case CR_IC_TRIANGLE  : SetDefault( CR_Streaming_Ec0,   1.0             );
+                             SetDefault( CR_Streaming_Ec1,   1.0             );
+                             break;
+
+      case CR_IC_GAUSSIAN  : SetDefault( CR_Streaming_Ec0,   0.0             );
+                             SetDefault( CR_Streaming_Width, 1.0/sqrt(40.0)  );
+                             break;
+
+      case CR_IC_RING      : SetDefault( CR_Streaming_Ec0,   10.0            );
+                             SetDefault( CR_Streaming_Ec1,   2.0             );
+                             break;
+
+      case CR_IC_TOPHAT    : SetDefault( CR_Streaming_Ec0,   0.1             );
+                             SetDefault( CR_Streaming_Ec1,   99.9            );
+                             SetDefault( CR_Streaming_Width, 0.02            );
+                             SetDefault( CR_Streaming_Pgas0, (GAMMA-1.0)*2.5 );
+                             if ( CR_Streaming_Ndim < 0 )  CR_Streaming_Ndim = 2;
+                             break;
+
+      case CR_IC_CLOUD     : SetDefault( CR_Streaming_Rho0,  0.1             );
+                             SetDefault( CR_Streaming_Ec0,   1.0e-6          );
+                             SetDefault( CR_Streaming_Ec1,   3.0             );
+                             SetDefault( CR_Streaming_Pos,   200.0           );
+                             SetDefault( CR_Streaming_Width, 25.0            );
+                             if ( CR_Streaming_BC < 0 )  CR_Streaming_BC = CR_BC_INJECTION;
+                             break;
+
+      case CR_IC_WAVE      : SetDefault( CR_Streaming_Ec0,   20.0            );
+                             SetDefault( CR_Streaming_Ec1,   10.0            );
+                             break;
+
+      case CR_IC_SOUNDWAVE : SetDefault( CR_Streaming_Ec0,   3.0             );
+                             break;
+   } // switch ( CR_Streaming_Test )
+
+   SetDefault( CR_Streaming_Rho0,  1.0                );
+   SetDefault( CR_Streaming_Pgas0, 1.0                );
+   SetDefault( CR_Streaming_Ec0,   1.0                );
+   SetDefault( CR_Streaming_Ec1,   1.0                );
+   SetDefault( CR_Streaming_Pos,   amr->BoxCenter[0]  );
+   SetDefault( CR_Streaming_Width, 1.0                );
+
+   if ( CR_Streaming_Ndim < 0 )  CR_Streaming_Ndim = 1;
+   if ( CR_Streaming_BC   < 0 )  CR_Streaming_BC   = CR_BC_FIXED;
+
+   const bool Radial   = ( CR_Streaming_Test == CR_IC_TRIANGLE  ||  CR_Streaming_Test == CR_IC_GAUSSIAN  ||
+                           CR_Streaming_Test == CR_IC_TOPHAT );
+   const bool SetAngle = ( CR_Streaming_B_theta != NoDef_double  ||  CR_Streaming_B_phi != NoDef_double );
+
 
 // (1-3) check the runtime parameters
-   if ( CR_Streaming_Test != CR_TEST_BLAST_3D  &&
-        ( CR_Streaming_B_theta != 90.0  ||  CR_Streaming_B_phi != 0.0 ) )
-      Aux_Error( ERROR_INFO, "CR_Streaming_B_theta/B_phi are only supported for CR_Streaming_Test = %d (3D blast) !!\n",
-                 CR_TEST_BLAST_3D );
+   if ( CR_Streaming_Ndim == 0 )
+      Aux_Error( ERROR_INFO, "CR_Streaming_Ndim must be 1, 2, or 3 (or -1 for the default) !!\n" );
 
-   if ( CR_Streaming_Dir == 3  &&  CR_Streaming_Test != CR_TEST_CLASSIC_SOUNDWAVE )
-      Aux_Error( ERROR_INFO, "CR_Streaming_Dir = 3 is only supported for CR_Streaming_Test = %d (sound wave) !!\n",
-                 CR_TEST_CLASSIC_SOUNDWAVE );
-
-   if ( CR_Streaming_Dir != 0  &&  CR_Streaming_Test != CR_TEST_TRIANGULAR_1D  &&
-        CR_Streaming_Test != CR_TEST_GAUSSIAN_1D  &&  CR_Streaming_Test != CR_TEST_CLASSIC_SOUNDWAVE )
+   if ( CR_Streaming_Dir != 0  &&  !Radial  &&  CR_Streaming_Test != CR_IC_SOUNDWAVE )
       Aux_Error( ERROR_INFO, "CR_Streaming_Dir (%d) must be 0 for CR_Streaming_Test = %d !!\n",
                  CR_Streaming_Dir, CR_Streaming_Test );
 
-   if ( CR_Streaming_GradOutflowBC  &&
-        ( CR_Streaming_Test == CR_TEST_BOTTLENECK_1D  ||  CR_Streaming_Test == CR_TEST_PAPER_SHOCK ) )
-      Aux_Error( ERROR_INFO, "CR_Streaming_GradOutflowBC is not supported for CR_Streaming_Test = %d !!\n",
+   if ( CR_Streaming_Dir == 3  &&  CR_Streaming_Test != CR_IC_SOUNDWAVE )
+      Aux_Error( ERROR_INFO, "CR_Streaming_Dir = 3 is only supported for CR_Streaming_Test = %d (sound wave) !!\n",
+                 CR_IC_SOUNDWAVE );
+
+   if ( SetAngle  &&  ( CR_Streaming_B_theta == NoDef_double  ||  CR_Streaming_B_phi == NoDef_double ) )
+      Aux_Error( ERROR_INFO, "CR_Streaming_B_theta and CR_Streaming_B_phi must be set together !!\n" );
+
+   if ( SetAngle  &&  ( CR_Streaming_Test == CR_IC_RING  ||  CR_Streaming_Test == CR_IC_SOUNDWAVE ) )
+      Aux_Error( ERROR_INFO, "CR_Streaming_B_theta/B_phi are not supported for CR_Streaming_Test = %d !!\n",
                  CR_Streaming_Test );
 
-   if ( CR_Streaming_Test == CR_TEST_BOTTLENECK_1D  &&
+   if ( CR_Streaming_Test == CR_IC_COLLIDE  &&
+        ( CR_Streaming_BC != CR_BC_FIXED  ||  OPT__BC_FLU[0] != BC_FLU_USER  ||  OPT__BC_FLU[1] != BC_FLU_USER ) )
+      Aux_Error( ERROR_INFO, "CR_Streaming_Test = %d must set CR_Streaming_BC = %d and OPT__BC_FLU_XM/XP = %d !!\n",
+                 CR_Streaming_Test, CR_BC_FIXED, BC_FLU_USER );
+
+   if ( CR_Streaming_BC == CR_BC_INJECTION  &&
         ( OPT__BC_FLU[0] != BC_FLU_USER  ||  OPT__BC_FLU[1] == BC_FLU_USER ) )
-      Aux_Error( ERROR_INFO, "CR_Streaming_Test = %d must set OPT__BC_FLU_XM = %d and OPT__BC_FLU_XP != %d !!\n",
-                 CR_Streaming_Test, BC_FLU_USER, BC_FLU_USER );
+      Aux_Error( ERROR_INFO, "CR_Streaming_BC = %d must set OPT__BC_FLU_XM = %d and OPT__BC_FLU_XP != %d !!\n",
+                 CR_Streaming_BC, BC_FLU_USER, BC_FLU_USER );
 
-   if ( CR_Streaming_Test == CR_TEST_PAPER_SHOCK  &&
-        ( OPT__BC_FLU[0] != BC_FLU_USER  ||  OPT__BC_FLU[1] != BC_FLU_USER ) )
-      Aux_Error( ERROR_INFO, "CR_Streaming_Test = %d must set OPT__BC_FLU_XM/XP = %d !!\n",
-                 CR_Streaming_Test, BC_FLU_USER );
+// the gas in the ghost zones is fixed to the initial condition
+   if ( CR_Streaming_BC == CR_BC_GRAD_OUTFLOW  &&
+        ( CR_Streaming_Test == CR_IC_CLOUD  ||  CR_Streaming_Test == CR_IC_SHOCKTUBE  ||  CR_SOURCE ) )
+      Aux_Error( ERROR_INFO, "CR_Streaming_BC = %d requires a uniform gas with CR_SOURCE = 0 !!\n", CR_Streaming_BC );
 
-// BottleneckBC() and GradOutflowBC() only support the x faces
-   if ( CR_Streaming_Test == CR_TEST_BOTTLENECK_1D  ||  CR_Streaming_GradOutflowBC )
+   if ( CR_Streaming_BC != CR_BC_FIXED )
       for (int f=2; f<6; f++)
          if ( OPT__BC_FLU[f] == BC_FLU_USER )
             Aux_Error( ERROR_INFO, "OPT__BC_FLU[%d] = %d is only supported on the x faces !!\n", f, BC_FLU_USER );
 
 
 // (2) set the problem-specific derived parameters
-   const bool is_1D = ( CR_Streaming_Test == CR_TEST_TRIANGULAR_1D     ||
-                        CR_Streaming_Test == CR_TEST_GAUSSIAN_1D       ||
-                        CR_Streaming_Test == CR_TEST_BOTTLENECK_1D     ||
-                        CR_Streaming_Test == CR_TEST_WAVE_1D           ||
-                        CR_Streaming_Test == CR_TEST_CLASSIC_DIFFUSION ||
-                        CR_Streaming_Test == CR_TEST_CLASSIC_SHOCKTUBE ||
-                        CR_Streaming_Test == CR_TEST_PAPER_SHOCK         );
+   for (int d=0; d<3; d++)
+      CR_Streaming_Axis[d] = ( CR_Streaming_Dir == 3 ) ? 1.0/sqrt(3.0) : ( CR_Streaming_Dir == d ) ? 1.0 : 0.0;
+
+   if ( SetAngle )
+   {
+      CR_Streaming_BDir[0] = SinDeg( CR_Streaming_B_theta )*CosDeg( CR_Streaming_B_phi );
+      CR_Streaming_BDir[1] = SinDeg( CR_Streaming_B_theta )*SinDeg( CR_Streaming_B_phi );
+      CR_Streaming_BDir[2] = CosDeg( CR_Streaming_B_theta );
+   }
+   else
+   {
+      for (int d=0; d<3; d++)    CR_Streaming_BDir[d] = CR_Streaming_Axis[d];
+
+//    store the angles of the adopted direction
+      CR_Streaming_B_theta = acos ( CR_Streaming_BDir[2] )*180.0/M_PI;
+      CR_Streaming_B_phi   = atan2( CR_Streaming_BDir[1], CR_Streaming_BDir[0] )*180.0/M_PI;
+   }
 
 
 // (3) reset other general-purpose parameters
@@ -250,46 +365,53 @@ void SetParameter()
       PRINT_RESET_PARA( END_T, FORMAT_REAL, "" );
    }
 
-// for the 1D tests, output a line along the streaming direction
-   if ( is_1D )
+// output a line along the 1D axis
+   const bool Is1D = ( ( Radial  &&  CR_Streaming_Ndim == 1 )    ||  CR_Streaming_Test == CR_IC_CLOUD      ||
+                       CR_Streaming_Test == CR_IC_WAVE           ||  CR_Streaming_Test == CR_IC_SHOCKTUBE  ||
+                       CR_Streaming_Test == CR_IC_COLLIDE );
+
+   if ( Is1D  &&  OPT__OUTPUT_PART != OUTPUT_X + CR_Streaming_Dir )
    {
-      const int target = ( CR_Streaming_Dir == 0 ) ? OUTPUT_X : ( CR_Streaming_Dir == 1 ) ? OUTPUT_Y : OUTPUT_Z;
-      if ( OPT__OUTPUT_PART != target )
-      {
-         OPT__OUTPUT_PART = target;
-         PRINT_RESET_PARA( OPT__OUTPUT_PART, FORMAT_INT, "" );
-      }
+      OPT__OUTPUT_PART = OUTPUT_X + CR_Streaming_Dir;
+      PRINT_RESET_PARA( OPT__OUTPUT_PART, FORMAT_INT, "" );
    }
 
-// CR_Streaming_GradOutflowBC requires the user BC on the x faces
-   if ( CR_Streaming_GradOutflowBC )
-   {
-      if ( OPT__BC_FLU[0] != BC_FLU_USER )
-      {
-         OPT__BC_FLU[0] = BC_FLU_USER;
-         PRINT_RESET_PARA( OPT__BC_FLU[0], FORMAT_INT, "(gradient-preserving CR outflow BC)" );
-      }
-      if ( OPT__BC_FLU[1] != BC_FLU_USER )
-      {
-         OPT__BC_FLU[1] = BC_FLU_USER;
-         PRINT_RESET_PARA( OPT__BC_FLU[1], FORMAT_INT, "(gradient-preserving CR outflow BC)" );
-      }
-   }
+   if ( CR_Streaming_BC == CR_BC_GRAD_OUTFLOW )
+      for (int f=0; f<2; f++)
+         if ( OPT__BC_FLU[f] != BC_FLU_USER )
+         {
+            OPT__BC_FLU[f] = BC_FLU_USER;
+            PRINT_RESET_PARA( OPT__BC_FLU[f], FORMAT_INT, "(gradient-preserving CR outflow BC)" );
+         }
 
 
 // (4) make a note
    if ( MPI_Rank == 0 )
    {
       Aux_Message( stdout, "=============================================================================\n" );
-      Aux_Message( stdout, "  test problem ID       = %d\n",     TESTPROB_ID );
-      Aux_Message( stdout, "  CR_Streaming_Test     = %d\n",     CR_Streaming_Test  );
-      Aux_Message( stdout, "  CR_Streaming_Dir      = %d\n",     CR_Streaming_Dir   );
-      Aux_Message( stdout, "  CR_Streaming_FlowV    = %14.7e\n", CR_Streaming_FlowV );
-      Aux_Message( stdout, "  CR_Streaming_Ec0      = %14.7e\n", CR_Streaming_Ec0   );
-      Aux_Message( stdout, "  CR_Streaming_FcInit   = %d\n",     CR_Streaming_FcInit );
-      Aux_Message( stdout, "  CR_Streaming_GradOutflowBC = %d\n", CR_Streaming_GradOutflowBC );
-      Aux_Message( stdout, "  CR_Streaming_B_theta  = %14.7e\n", CR_Streaming_B_theta );
-      Aux_Message( stdout, "  CR_Streaming_B_phi    = %14.7e\n", CR_Streaming_B_phi   );
+      Aux_Message( stdout, "  test problem ID        = %d\n",     TESTPROB_ID            );
+      Aux_Message( stdout, "  CR_Streaming_Test      = %d\n",    CR_Streaming_Test      );
+      Aux_Message( stdout, "  CR_Streaming_Ndim      = %d\n",    CR_Streaming_Ndim      );
+      Aux_Message( stdout, "  CR_Streaming_Dir       = %d\n",    CR_Streaming_Dir       );
+      Aux_Message( stdout, "  CR_Streaming_BC        = %d\n",    CR_Streaming_BC        );
+      Aux_Message( stdout, "  CR_Streaming_B_theta   = %14.7e\n", CR_Streaming_B_theta   );
+      Aux_Message( stdout, "  CR_Streaming_B_phi     = %14.7e\n", CR_Streaming_B_phi     );
+      Aux_Message( stdout, "  CR_Streaming_FlowV     = %14.7e\n", CR_Streaming_FlowV     );
+      Aux_Message( stdout, "  CR_Streaming_Rho0      = %14.7e\n", CR_Streaming_Rho0      );
+      Aux_Message( stdout, "  CR_Streaming_Rho1      = %14.7e\n", CR_Streaming_Rho1      );
+      Aux_Message( stdout, "  CR_Streaming_Pgas0     = %14.7e\n", CR_Streaming_Pgas0     );
+      Aux_Message( stdout, "  CR_Streaming_Ec0       = %14.7e\n", CR_Streaming_Ec0       );
+      Aux_Message( stdout, "  CR_Streaming_Ec1       = %14.7e\n", CR_Streaming_Ec1       );
+      Aux_Message( stdout, "  CR_Streaming_Pos       = %14.7e\n", CR_Streaming_Pos       );
+      Aux_Message( stdout, "  CR_Streaming_Width     = %14.7e\n", CR_Streaming_Width     );
+      Aux_Message( stdout, "  CR_Streaming_dV        = %14.7e\n", CR_Streaming_dV        );
+      Aux_Message( stdout, "  CR_Streaming_RhoL      = %14.7e\n", CR_Streaming_RhoL      );
+      Aux_Message( stdout, "  CR_Streaming_RhoR      = %14.7e\n", CR_Streaming_RhoR      );
+      Aux_Message( stdout, "  CR_Streaming_PgasL     = %14.7e\n", CR_Streaming_PgasL     );
+      Aux_Message( stdout, "  CR_Streaming_PgasR     = %14.7e\n", CR_Streaming_PgasR     );
+      Aux_Message( stdout, "  CR_Streaming_EcL       = %14.7e\n", CR_Streaming_EcL       );
+      Aux_Message( stdout, "  CR_Streaming_EcR       = %14.7e\n", CR_Streaming_EcR       );
+      Aux_Message( stdout, "  CR_Streaming_FcInit    = %d\n",    CR_Streaming_FcInit    );
       Aux_Message( stdout, "=============================================================================\n" );
    }
 
@@ -297,26 +419,6 @@ void SetParameter()
    if ( MPI_Rank == 0 )    Aux_Message( stdout, "   Setting runtime parameters ... done\n" );
 
 } // FUNCTION : SetParameter
-
-
-
-//-------------------------------------------------------------------------------------------------------
-// Function    :  CR_Bottleneck_Dens
-// Description :  Density profile of the cold cloud used in the bottleneck test (Sec 4.1.3, Eq. 24)
-//
-// Note        :  1. Assume the paper domain x in [0,1000] with the cloud at x0 = 200
-//
-// Parameter   :  x : x coordinate
-//
-// Return      :  Gas density
-//-------------------------------------------------------------------------------------------------------
-static double CR_Bottleneck_Dens( const double x )
-{
-   const double rho_c = 1.0, rho_h = 0.1, x0 = 200.0, dx0 = 25.0;
-   const double t1 = 1.0 + std::tanh( (x  - x0)/dx0 );
-   const double t2 = 1.0 + std::tanh( (x0 - x )/dx0 );
-   return rho_h + (rho_c - rho_h)*t1*t2;
-} // FUNCTION : CR_Bottleneck_Dens
 
 
 
@@ -346,160 +448,104 @@ void SetGridIC( real fluid[], const double x, const double y, const double z, co
                 const int lv, double AuxArray[] )
 {
 
-   const double xc = amr->BoxCenter[0];
-   const double yc = amr->BoxCenter[1];
+   const double pos[3] = { x, y, z };
+   const double dx     = x - amr->BoxCenter[0];
+   const double dy     = y - amr->BoxCenter[1];
+   const double dz     = z - amr->BoxCenter[2];
 
-   double Dens = 1.0, vx = 0.0, vy = 0.0, vz = 0.0, Pgas = 1.0, cr_E = 0.0;
-   double cr_F1 = 0.0;   // reduced CR flux Fc/CR_VMAX along x
+// squared distance from the box center for the radial profiles
+   const double r2     = ( CR_Streaming_Ndim == 1 ) ? SQR( pos[CR_Streaming_Dir] - amr->BoxCenter[CR_Streaming_Dir] )
+                       : ( CR_Streaming_Ndim == 2 ) ? SQR(dx) + SQR(dy)
+                                                    : SQR(dx) + SQR(dy) + SQR(dz);
+
+   double Dens = CR_Streaming_Rho0;
+   double Pgas = CR_Streaming_Pgas0;
+   double cr_E = CR_Streaming_Ec0;
+   double cr_F1 = 0.0;                             // reduced CR flux Fc/CR_VMAX along x
+   double Vel  = CR_Streaming_FlowV;               // velocity along CR_Streaming_Axis
 
    switch ( CR_Streaming_Test )
    {
-      case CR_TEST_TRIANGULAR_1D :
+      case CR_IC_TRIANGLE :
       {
-//       Sec 4.1.1: Ec = 2 - |r| for |r| < 1, else 1   (r relative to the box center)
-         const double r = ( (CR_Streaming_Dir==0)?x : (CR_Streaming_Dir==1)?y : z ) - amr->BoxCenter[CR_Streaming_Dir];
-         const double d = std::fabs( r );
-         cr_E = ( d < 1.0 ) ? (2.0 - d) : 1.0;
-         vx   = ( CR_Streaming_Dir==0 ) ? CR_Streaming_FlowV : 0.0;
-         vy   = ( CR_Streaming_Dir==1 ) ? CR_Streaming_FlowV : 0.0;
-         vz   = ( CR_Streaming_Dir==2 ) ? CR_Streaming_FlowV : 0.0;
+//       Ec = Ec0 + Ec1*max( 1 - r/Width, 0 )   (Jiang & Oh 2018, Sec 4.1.1)
+         cr_E += CR_Streaming_Ec1*FMAX( 1.0 - sqrt(r2)/CR_Streaming_Width, 0.0 );
          break;
       }
 
-      case CR_TEST_GAUSSIAN_1D :
+      case CR_IC_GAUSSIAN :
       {
-//       Sec 4.1.1 / 4.1.4: Ec = exp(-40*r^2)   (r relative to the box center)
-         const double r = ( (CR_Streaming_Dir==0)?x : (CR_Streaming_Dir==1)?y : z ) - amr->BoxCenter[CR_Streaming_Dir];
-         cr_E = std::exp( -40.0 * r*r );
-         vx   = ( CR_Streaming_Dir==0 ) ? CR_Streaming_FlowV : 0.0;
-         vy   = ( CR_Streaming_Dir==1 ) ? CR_Streaming_FlowV : 0.0;
-         vz   = ( CR_Streaming_Dir==2 ) ? CR_Streaming_FlowV : 0.0;
+//       Ec = Ec0 + Ec1*exp( -(r/Width)^2 )     (Jiang & Oh 2018, Sec 4.1.1, 4.1.2, 4.1.4, and 4.1.5)
+         cr_E += CR_Streaming_Ec1*exp( -( 1.0/SQR(CR_Streaming_Width) )*r2 );
          break;
       }
 
-      case CR_TEST_GAUSSIAN_2D :
+      case CR_IC_RING :
       {
-//       Sec 4.1.2 / 4.1.5: Ec = exp(-40*(dx^2 + dy^2)), B along the diagonal (set in SetBFieldIC())
-         const double dx = x - xc, dy = y - yc;
-         cr_E = std::exp( -40.0 * (dx*dx + dy*dy) );
+//       Ec = Ec0 + Ec1 in 0.5 < r < 0.7 and |phi| < pi/12, else Ec0   (Jiang & Oh 2018, Sec 4.1.5)
+         const double r   = sqrt( SQR(dx) + SQR(dy) );
+         const double phi = atan2( dy, dx );
+         if ( r > 0.5  &&  r < 0.7  &&  fabs(phi) < M_PI/12.0 )    cr_E += CR_Streaming_Ec1;
          break;
       }
 
-      case CR_TEST_CIRCLE_2D :
+      case CR_IC_TOPHAT :
       {
-//       Sec 4.1.5: a ring of Ec; B is circular (set in SetBFieldIC())
-//       Ec = 12 in 0.5 < r < 0.7 and |phi| < pi/12, else 10 (analytic solution: Eq. 28)
-//       --> rho = 1e8 emulates the paper's fixed MHD variables under the unbalanced hoop stress of the circular B
-//           (rho is unused by the CR module without streaming)
-         const double dx = x - xc, dy = y - yc;
-         const double r   = std::sqrt( dx*dx + dy*dy );
-         const double phi = std::atan2( dy, dx );
-         cr_E = ( r > 0.5  &&  r < 0.7  &&  std::fabs(phi) < M_PI/12.0 ) ? 12.0 : 10.0;
-         Dens = 1.0e8;
+//       Ec = Ec0 + Ec1 in r < Width, else Ec0  (Jiang & Oh 2018, Sec 4.2.3)
+         if ( sqrt(r2) < CR_Streaming_Width )   cr_E += CR_Streaming_Ec1;
          break;
       }
 
-      case CR_TEST_BOTTLENECK_1D :
+      case CR_IC_CLOUD :
       {
-//       Sec 4.1.3: a cold dense cloud; CRs are injected from the -x boundary by BottleneckBC()
-         Dens = CR_Bottleneck_Dens( x );
-         cr_E = 1.0e-6;
+//       rho = Rho0 + (Rho1-Rho0)*[1+tanh((x-Pos)/Width)]*[1+tanh((Pos-x)/Width)]   (Jiang & Oh 2018, Eq. 24)
+         const double t1 = 1.0 + tanh( (x - CR_Streaming_Pos)/CR_Streaming_Width );
+         const double t2 = 1.0 + tanh( (CR_Streaming_Pos - x)/CR_Streaming_Width );
+         Dens += ( CR_Streaming_Rho1 - CR_Streaming_Rho0 )*t1*t2;
          break;
       }
 
-      case CR_TEST_WAVE_1D :
+      case CR_IC_WAVE :
       {
-//       Sec 4.2.1: Ec = 20 + 10*sin(pi*(x-xc)); uniform gas; full MHD + CR coupling (CR_SOURCE = 1)
-         cr_E = 20.0 + 10.0*std::sin( M_PI*(x - xc) );
+//       Ec = Ec0 + Ec1*sin( pi*(x-xc) )        (Jiang & Oh 2018, Sec 4.2.1)
+         cr_E += CR_Streaming_Ec1*sin( M_PI*dx );
          break;
       }
 
-      case CR_TEST_BLAST_2D :
+      case CR_IC_SOUNDWAVE :
       {
-//       Sec 4.2.3: Ec = 100 inside r < 0.02, else 0.1; uniform background (rho = 1, Eint = 2.5)
-         const double dx = x - xc, dy = y - yc;
-         const double r  = std::sqrt( dx*dx + dy*dy );
-         cr_E = ( r < 0.02 ) ? 100.0 : 0.1;
-         Pgas = (GAMMA - 1.0)*2.5;
+//       linear wave with cs^2 = ( GAMMA*Pgas0 + gamma_cr*Pcr0 )/Rho0, where Pcr0 = Ec0/3 and gamma_cr = 4/3
+         const bool   Diag     = ( CR_Streaming_Dir == 3 );
+         const double gamma_cr = 4.0/3.0;
+         const double cs       = sqrt( ( GAMMA*CR_Streaming_Pgas0 + gamma_cr*CR_Streaming_Ec0/3.0 )/CR_Streaming_Rho0 );
+         const double WaveL    = Diag ? amr->BoxSize[0]/sqrt(3.0) : amr->BoxSize[CR_Streaming_Dir];
+         const double r        = Diag ? ( x + y + z )/sqrt(3.0) : pos[CR_Streaming_Dir];
+         const double wave     = sin( 2.0*M_PI/WaveL*r );
+         const double delta    = CR_Streaming_dV/cs*wave;          // relative density perturbation
+         Dens *= 1.0 + delta;
+         Vel  += CR_Streaming_dV*wave;
+         Pgas *= 1.0 + delta*GAMMA;
+         cr_E *= 1.0 + delta*gamma_cr;
          break;
       }
 
-      case CR_TEST_BLAST_3D :
+      case CR_IC_SHOCKTUBE :
       {
-//       3D version of Sec 4.2.3: Ec = 100 inside the sphere r < 0.02, else 0.1; uniform background (rho = 1, Eint = 2.5)
-//       --> B direction set by CR_Streaming_B_theta/B_phi (see SetBFieldIC())
-         const double dx = x - xc, dy = y - yc, dz = z - amr->BoxCenter[2];
-         const double r  = std::sqrt( dx*dx + dy*dy + dz*dz );
-         cr_E = ( r < 0.02 ) ? 100.0 : 0.1;
-         Pgas = (GAMMA - 1.0)*2.5;
+//       left state for x < Pos, right state for x > Pos, and their average at x = Pos
+         const double wL = ( x < CR_Streaming_Pos ) ? 1.0 : ( x > CR_Streaming_Pos ) ? 0.0 : 0.5;
+         const double wR = 1.0 - wL;
+         Dens = wL*CR_Streaming_RhoL  + wR*CR_Streaming_RhoR;
+         Pgas = wL*CR_Streaming_PgasL + wR*CR_Streaming_PgasR;
+         cr_E = wL*CR_Streaming_EcL   + wR*CR_Streaming_EcR;
          break;
       }
 
-      case CR_TEST_CLASSIC_DIFFUSION :
+      case CR_IC_COLLIDE :
       {
-//       classic CR_Diffusion (Type 0, Mag_Type 0): Ec = E0*exp(-R02*r^2) + BG, uniform B||x, rho = 1, Pgas = 5/3
-//       --> set CR_SIGMA = 1/(3*kappa_classic) and a large CR_SIGMA_PERP for kappa_perp = 0
-//       --> CR_SOURCE = 1: live gas as in the classic module; 0: static gas (pure diffusion, Eq. 25)
-         const double E0 = 1.0, R02 = 40.0, BG = 0.1;
-         const double dxc = x - xc, dyc = y - yc, dzc = z - amr->BoxCenter[2];
-         cr_E = E0*std::exp( -R02*( dxc*dxc + dyc*dyc + dzc*dzc ) ) + BG;
-         Pgas = 1.666666666667;                  // classic CR_Diffusion_PGas0
-         break;
-      }
-
-      case CR_TEST_CLASSIC_SHOCKTUBE :
-      {
-//       classic CR_ShockTube (gamma_cr = 4/3, no diffusion): Ec = Pcr/(gamma_cr-1) = 3*Pcr
-//       --> CR locked to the gas by a large CR_SIGMA with CR_STREAM = 0 and CR_SOURCE = 1
-         const double Pcr_L = 1.3e5, Pcr_R = 2.4e2;
-         const double _gcrm1 = 3.0;   // = 1/(gamma_cr-1) with gamma_cr = 4/3
-         if      ( x < xc ) { Dens = 1.0;            Pgas = 6.7e4;             cr_E = Pcr_L*_gcrm1;             }
-         else if ( x > xc ) { Dens = 0.2;            Pgas = 2.4e2;             cr_E = Pcr_R*_gcrm1;             }
-         else               { Dens = 0.5*(1.0+0.2); Pgas = 0.5*(6.7e4+2.4e2); cr_E = 0.5*(Pcr_L+Pcr_R)*_gcrm1; }
-         break;
-      }
-
-      case CR_TEST_CLASSIC_SOUNDWAVE :
-      {
-//       classic CR_SoundWave (gamma_cr = 4/3): cs^2 = (gamma*Pg0 + gamma_cr*Pcr0)/rho0
-//       --> same CR settings as CR_TEST_CLASSIC_SHOCKTUBE
-//       --> CR_Streaming_Dir = 0/1/2: along x/y/z; 3: along (1,1,1)
-         const double Rho0 = 1.0, Pg0 = 1.0, Pcr0 = 1.0, Delta = 1.0e-6, Sign = 1.0;
-         const double gamma_cr  = 4.0/3.0;
-         const double cs       = std::sqrt( GAMMA*Pg0 + gamma_cr*Pcr0 );   // rho0 = 1
-         const double delta_cs = Delta/cs;
-         const bool    diag    = ( CR_Streaming_Dir == 3 );
-         const double WaveL    = diag ? amr->BoxSize[0]/std::sqrt(3.0) : amr->BoxSize[CR_Streaming_Dir];
-         const double WaveK    = 2.0*M_PI/WaveL;
-         const double r        = diag ? ( x + y + z )/std::sqrt(3.0)
-                                      : ( (CR_Streaming_Dir==0)?x : (CR_Streaming_Dir==1)?y : z );
-         const double wave     = std::sin( WaveK*r );                      // t = 0
-         const double vel      = Sign*Delta*wave;                          // velocity perturbation
-         Dens = ( 1.0 + delta_cs*wave )*Rho0;
-         if ( diag ) {
-            vx = vy = vz = vel/std::sqrt(3.0);
-         } else {
-            vx = ( CR_Streaming_Dir==0 ) ? vel : 0.0;
-            vy = ( CR_Streaming_Dir==1 ) ? vel : 0.0;
-            vz = ( CR_Streaming_Dir==2 ) ? vel : 0.0;
-         }
-         Pgas = ( 1.0 + delta_cs*wave*GAMMA    )*Pg0;
-         cr_E = ( 1.0 + delta_cs*wave*gamma_cr )*Pcr0/(gamma_cr - 1.0);
-         break;
-      }
-
-      case CR_TEST_PAPER_SHOCK :
-      {
-//       Sec 4.2.2 (Fig. 11): gas streams at +/-FlowV collide at the box center and drive a CR-modified shock to each side
-//       --> rho = Pgas = 1, Ec = CR_Streaming_Ec0, B||x (v_A = 1 upstream); x ghost zones fixed by ShockBC()
-//       --> paper: FlowV = 10, Ec0 = 1/50/200, CR_SIGMA = 10, CR_VMAX = 100
-//       --> CR_F1 stores the reduced flux Fc/CR_VMAX, so the advective Fc = (4/3)*v*Ec is divided by CR_VMAX
-         const double v = ( x < xc ) ? CR_Streaming_FlowV : -CR_Streaming_FlowV;
-         Dens  = 1.0;
-         Pgas  = 1.0;
-         vx    = v;
-         cr_E  = CR_Streaming_Ec0;
-         cr_F1 = ( CR_Streaming_FcInit == 0 ) ? 0.0 : (4.0/3.0)*v*cr_E/CR_VMAX;
+//       velocity +/-FlowV on the two sides of x = Pos   (Jiang & Oh 2018, Sec 4.2.2)
+         if ( !( x < CR_Streaming_Pos ) )    Vel = -CR_Streaming_FlowV;
+//       CR_F1 stores Fc/CR_VMAX
+         if ( CR_Streaming_FcInit == 1 )     cr_F1 = (4.0/3.0)*Vel*cr_E/CR_VMAX;
          break;
       }
 
@@ -509,9 +555,9 @@ void SetGridIC( real fluid[], const double x, const double y, const double z, co
 
 
 // momentum
-   const double MomX = Dens*vx;
-   const double MomY = Dens*vy;
-   const double MomZ = Dens*vz;
+   const double MomX = Dens*( Vel*CR_Streaming_Axis[0] );
+   const double MomY = Dens*( Vel*CR_Streaming_Axis[1] );
+   const double MomZ = Dens*( Vel*CR_Streaming_Axis[2] );
    const double Pres = Pgas;  // gas pressure only
 
    const double Eint = EoS_DensPres2Eint_CPUPtr( Dens, Pres, fluid+NCOMP_FLUID, EoS_AuxArray_Flt,
@@ -556,76 +602,27 @@ void SetBFieldIC( real magnetic[], const double x, const double y, const double 
                   const int lv, double AuxArray[] )
 {
 
-   switch ( CR_Streaming_Test )
+   if ( CR_Streaming_Test == CR_IC_RING )
    {
-      case CR_TEST_TRIANGULAR_1D :
-      case CR_TEST_GAUSSIAN_1D :
-//       uniform field along the streaming direction, |B| = 1  --> v_A = 1
-         magnetic[MAGX] = ( CR_Streaming_Dir==0 ) ? 1.0 : 0.0;
-         magnetic[MAGY] = ( CR_Streaming_Dir==1 ) ? 1.0 : 0.0;
-         magnetic[MAGZ] = ( CR_Streaming_Dir==2 ) ? 1.0 : 0.0;
-         break;
+//    B = ( -(y-yc), (x-xc) )/r   (Jiang & Oh 2018, Sec 4.1.5)
+//    --> discrete curl of Az = -r, which gives div(B) = 0 to round-off
+      const double xc = amr->BoxCenter[0];
+      const double yc = amr->BoxCenter[1];
+      const double dh = amr->dh[lv];               // each B component is set at its own face center
+#     define CR_RING_AZ( X, Y )  ( -sqrt( SQR((X)-xc) + SQR((Y)-yc) ) )
+      magnetic[MAGX] =  ( CR_RING_AZ( x, y+0.5*dh ) - CR_RING_AZ( x, y-0.5*dh ) ) / dh;
+      magnetic[MAGY] = -( CR_RING_AZ( x+0.5*dh, y ) - CR_RING_AZ( x-0.5*dh, y ) ) / dh;
+      magnetic[MAGZ] = 0.0;
+#     undef CR_RING_AZ
+   }
 
-      case CR_TEST_GAUSSIAN_2D :
-//       uniform field along the x-y diagonal, |B| = 1  --> v_A = 1   (Sec 4.1.2 / 4.1.5)
-         magnetic[MAGX] = 1.0/std::sqrt(2.0);
-         magnetic[MAGY] = 1.0/std::sqrt(2.0);
-         magnetic[MAGZ] = 0.0;
-         break;
-
-      case CR_TEST_CIRCLE_2D :
-      {
-//       circular field B = ( -(y-yc), (x-xc) ) / r, |B| = 1   (Sec 4.1.5)
-//       --> set as the discrete curl of Az = -r so that div(B) = 0 to round-off, as in Athena++ src/pgen/cr_diffusion.cpp
-         const double xc = amr->BoxCenter[0];
-         const double yc = amr->BoxCenter[1];
-         const double dh = amr->dh[lv];                 // each B component is set at its own face center
-#        define CR_CIRCLE_AZ( X, Y )  ( -std::sqrt( SQR((X)-xc) + SQR((Y)-yc) ) )
-         magnetic[MAGX] =  ( CR_CIRCLE_AZ( x, y+0.5*dh ) - CR_CIRCLE_AZ( x, y-0.5*dh ) ) / dh;
-         magnetic[MAGY] = -( CR_CIRCLE_AZ( x+0.5*dh, y ) - CR_CIRCLE_AZ( x-0.5*dh, y ) ) / dh;
-         magnetic[MAGZ] = 0.0;
-#        undef CR_CIRCLE_AZ
-         break;
-      }
-
-      case CR_TEST_CLASSIC_SOUNDWAVE :
-//       B parallel to the wave vector (no perpendicular CR terms)
-         if ( CR_Streaming_Dir == 3 ) {
-            magnetic[MAGX] = 1.0/std::sqrt(3.0);
-            magnetic[MAGY] = 1.0/std::sqrt(3.0);
-            magnetic[MAGZ] = 1.0/std::sqrt(3.0);
-         } else {
-            magnetic[MAGX] = ( CR_Streaming_Dir==0 ) ? 1.0 : 0.0;
-            magnetic[MAGY] = ( CR_Streaming_Dir==1 ) ? 1.0 : 0.0;
-            magnetic[MAGZ] = ( CR_Streaming_Dir==2 ) ? 1.0 : 0.0;
-         }
-         break;
-
-      case CR_TEST_BLAST_3D :
-      {
-//       uniform field along (theta, phi) in degrees, |B| = 1  --> v_A = 1  (rho = 1)
-//       --> the default (90, 0) recovers B||x of CR_TEST_BLAST_2D
-         const double theta = CR_Streaming_B_theta * M_PI/180.0;
-         const double phi   = CR_Streaming_B_phi   * M_PI/180.0;
-         magnetic[MAGX] = std::sin(theta)*std::cos(phi);
-         magnetic[MAGY] = std::sin(theta)*std::sin(phi);
-         magnetic[MAGZ] = std::cos(theta);
-         break;
-      }
-
-      case CR_TEST_BOTTLENECK_1D :
-      case CR_TEST_WAVE_1D :
-      case CR_TEST_BLAST_2D :
-      case CR_TEST_CLASSIC_DIFFUSION :
-      case CR_TEST_CLASSIC_SHOCKTUBE :
-      case CR_TEST_PAPER_SHOCK :
-      default :
-//       uniform field along x, |B| = 1
-         magnetic[MAGX] = 1.0;
-         magnetic[MAGY] = 0.0;
-         magnetic[MAGZ] = 0.0;
-         break;
-   } // switch ( CR_Streaming_Test )
+   else
+   {
+//    uniform field with |B| = 1
+      magnetic[MAGX] = CR_Streaming_BDir[0];
+      magnetic[MAGY] = CR_Streaming_BDir[1];
+      magnetic[MAGZ] = CR_Streaming_BDir[2];
+   }
 
 } // FUNCTION : SetBFieldIC
 #endif // #ifdef MHD
@@ -633,14 +630,15 @@ void SetBFieldIC( real magnetic[], const double x, const double y, const double 
 
 
 //-------------------------------------------------------------------------------------------------------
-// Function    :  BottleneckBC
-// Description :  User boundary condition for the bottleneck test (Sec 4.1.3): inject CRs from the
-//                -x boundary by fixing Ec = 3 while keeping the background gas profile
+// Function    :  UserBC
+// Description :  User boundary conditions selected by CR_Streaming_BC
 //
 // Note        :  1. Linked to the function pointer "BC_User_Ptr"
-//                2. Only for the -x face (OPT__BC_FLU_XM = 4)
-//                3. Ec_ghost = 3 and Fc_ghost = -Fc_active (reflecting)
-//                4. Fc_active is read from "Array", whose interior is already filled (as in JetICMWall)
+//                2. CR_BC_FIXED        : ghost zones = initial condition
+//                   CR_BC_GRAD_OUTFLOW : x faces only; gas = initial condition, Ec linearly extrapolated from the
+//                                        last two active cells, Fc copied from the last active cell
+//                   CR_BC_INJECTION    : -x face only; gas = initial condition, Ec = CR_Streaming_Ec1,
+//                                        Fc_x = -Fc_x of the adjacent active cell, Fc_y = Fc_z = 0
 //
 // Parameter   :  Array          : Array to store the prepared data including ghost zones
 //                ArraySize      : Size of Array including the ghost zones on each side
@@ -655,133 +653,57 @@ void SetBFieldIC( real magnetic[], const double x, const double y, const double 
 //                AuxArray       : Auxiliary array
 //
 // Return      :  fluid
-//
-// Reference   :  Athena++ src/pgen/cr_diffusion.cpp BottleneckCRInnerX1()
 //-------------------------------------------------------------------------------------------------------
-void BottleneckBC( real Array[], const int ArraySize[], real fluid[], const int NVar_Flu,
-                   const int GhostSize, const int idx[], const double pos[], const double Time,
-                   const int lv, const int TFluVarIdxList[], double AuxArray[] )
+void UserBC( real Array[], const int ArraySize[], real fluid[], const int NVar_Flu,
+             const int GhostSize, const int idx[], const double pos[], const double Time,
+             const int lv, const int TFluVarIdxList[], double AuxArray[] )
 {
 
-// start from the IC
    SetGridIC( fluid, pos[0], pos[1], pos[2], Time, lv, AuxArray );
 
-// fixed Ec reservoir and zero transverse CR fluxes
-   fluid[CR_E ] = 3.0;
-   fluid[CR_F2] = 0.0;
-   fluid[CR_F3] = 0.0;
+   if ( CR_Streaming_BC == CR_BC_FIXED )   return;
 
-// reflecting CR flux: Fc_ghost = -Fc_active
+
+// map the prepared 1D "Array" to 4D [NVar_Flu][k][j][i]
 // --> slot v of "Array" stores the field TFluVarIdxList[v]
    typedef real (*vla)[ ArraySize[2] ][ ArraySize[1] ][ ArraySize[0] ];
    vla Array3D = ( vla )Array;
 
-   const int i_ref = GhostSize;   // active cell adjacent to the -x boundary
-   const int jg    = idx[1];
-   const int kg    = idx[2];
+// the two active cells nearest to the x face
+   const bool MinusX = ( idx[0] < GhostSize );
+   const int  i_last = MinusX ? GhostSize     : ArraySize[0] - GhostSize - 1;
+   const int  i_next = MinusX ? GhostSize + 1 : ArraySize[0] - GhostSize - 2;
+   const int  ndepth = MinusX ? GhostSize - idx[0] : idx[0] - i_last;   // 1, 2, ... outward from the boundary
 
-   real CRF1_active = 0.0;
-   for (int v=0; v<NVar_Flu; v++)
-      if ( TFluVarIdxList[v] == CR_F1 )   CRF1_active = Array3D[v][kg][jg][i_ref];
-
-   fluid[CR_F1] = -CRF1_active;
-
-} // FUNCTION : BottleneckBC
-
-
-
-//-------------------------------------------------------------------------------------------------------
-// Function    :  ShockBC
-// Description :  User boundary condition for CR_TEST_PAPER_SHOCK: fix the x ghost zones to the initial
-//                condition (Jiang & Oh 2018, Sec 4.2.2)
-//
-// Note        :  1. Linked to the function pointer "BC_User_Ptr" for both the -x and +x faces (OPT__BC_FLU_XM/XP = 4)
-//                2. Valid until the shocks reach the boundaries
-//
-// Parameter   :  See BottleneckBC()
-//
-// Return      :  fluid
-//-------------------------------------------------------------------------------------------------------
-void ShockBC( real Array[], const int ArraySize[], real fluid[], const int NVar_Flu,
-              const int GhostSize, const int idx[], const double pos[], const double Time,
-              const int lv, const int TFluVarIdxList[], double AuxArray[] )
-{
-
-// fixed ghost zones = initial condition
-   SetGridIC( fluid, pos[0], pos[1], pos[2], Time, lv, AuxArray );
-
-} // FUNCTION : ShockBC
-
-
-
-//-------------------------------------------------------------------------------------------------------
-// Function    :  GradOutflowBC
-// Description :  Gradient-preserving CR outflow boundary condition on the -x and +x faces (streaming tests)
-//
-// Note        :  1. Linked to the function pointer "BC_User_Ptr" for both the -x and +x faces
-//                   --> OPT__BC_FLU_XM/XP are reset in SetParameter()
-//                2. Gas fields are set to the initial condition
-//                   --> valid only for a uniform gas decoupled from CRs (CR_SOURCE = 0)
-//                3. Ec is linearly extrapolated from the last two active cells and Fc is copied from the last active cell
-//                   --> keeps grad(Pc) at the boundary so that CRs stream out at (4/3)*v_A*Ec (Jiang & Oh 2018, Fig. 3),
-//                       whereas copying Ec (Athena++ outflow BC) flattens Ec near the boundary
-//
-// Parameter   :  See BottleneckBC()
-//
-// Return      :  fluid
-//-------------------------------------------------------------------------------------------------------
-void GradOutflowBC( real Array[], const int ArraySize[], real fluid[], const int NVar_Flu,
-                    const int GhostSize, const int idx[], const double pos[], const double Time,
-                    const int lv, const int TFluVarIdxList[], double AuxArray[] )
-{
-
-// start from the IC
-   SetGridIC( fluid, pos[0], pos[1], pos[2], Time, lv, AuxArray );
-
-// map the prepared 1D "Array" to 4D [NVar_Flu][k][j][i]
-   typedef real (*vla)[ ArraySize[2] ][ ArraySize[1] ][ ArraySize[0] ];
-   vla Array3D = ( vla )Array;
-
-   const int ig = idx[0];
-   const int jg = idx[1];
-   const int kg = idx[2];
-   const int Nx = ArraySize[0];
-
-// identify the x-face and the two nearest active cells along the outward normal
-   int i_last, i_lastm1, ndepth;
-   if ( ig < GhostSize )                     // -x ghost zone
-   {
-      i_last   = GhostSize;                  // last active cell (adjacent to the -x boundary)
-      i_lastm1 = GhostSize + 1;              // one cell further into the interior
-      ndepth   = GhostSize - ig;             // 1, 2, ... outward from the boundary
-   }
-   else                                      // +x ghost zone ( ig >= Nx - GhostSize )
-   {
-      i_last   = Nx - GhostSize - 1;         // last active cell (adjacent to the +x boundary)
-      i_lastm1 = Nx - GhostSize - 2;
-      ndepth   = ig - i_last;                // 1, 2, ...
-   }
-
-// read Ec (two active cells) and Fc1/2/3 (last active cell) from the prepared interior
-   real Ec_last = 0.0, Ec_lastm1 = 0.0, Fc1 = 0.0, Fc2 = 0.0, Fc3 = 0.0;
+   real Ec_last = 0.0, Ec_next = 0.0, Fc1 = 0.0, Fc2 = 0.0, Fc3 = 0.0;
    for (int v=0; v<NVar_Flu; v++)
    {
       const int f = TFluVarIdxList[v];
-      if      ( f == CR_E  ) { Ec_last = Array3D[v][kg][jg][i_last]; Ec_lastm1 = Array3D[v][kg][jg][i_lastm1]; }
-      else if ( f == CR_F1 )   Fc1     = Array3D[v][kg][jg][i_last];
-      else if ( f == CR_F2 )   Fc2     = Array3D[v][kg][jg][i_last];
-      else if ( f == CR_F3 )   Fc3     = Array3D[v][kg][jg][i_last];
+      if      ( f == CR_E  ) { Ec_last = Array3D[v][ idx[2] ][ idx[1] ][i_last];
+                               Ec_next = Array3D[v][ idx[2] ][ idx[1] ][i_next]; }
+      else if ( f == CR_F1 )   Fc1     = Array3D[v][ idx[2] ][ idx[1] ][i_last];
+      else if ( f == CR_F2 )   Fc2     = Array3D[v][ idx[2] ][ idx[1] ][i_last];
+      else if ( f == CR_F3 )   Fc3     = Array3D[v][ idx[2] ][ idx[1] ][i_last];
    }
 
-// gradient-preserving Ec (linear extrapolation, positive-clamped) + outflow-copy Fc
-   const real CR_EC_TINY = (real)1.0e-30;
-   const real ec_extrap  = Ec_last + (real)ndepth*( Ec_last - Ec_lastm1 );
-   fluid[CR_E ] = FMAX( ec_extrap, CR_EC_TINY );
-   fluid[CR_F1] = Fc1;
-   fluid[CR_F2] = Fc2;
-   fluid[CR_F3] = Fc3;
+   if ( CR_Streaming_BC == CR_BC_GRAD_OUTFLOW )
+   {
+      const real CR_EC_TINY = (real)1.0e-30;
+      fluid[CR_E ] = FMAX( Ec_last + (real)ndepth*( Ec_last - Ec_next ), CR_EC_TINY );
+      fluid[CR_F1] = Fc1;
+      fluid[CR_F2] = Fc2;
+      fluid[CR_F3] = Fc3;
+   }
 
-} // FUNCTION : GradOutflowBC
+   else // CR_BC_INJECTION
+   {
+      fluid[CR_E ] = CR_Streaming_Ec1;
+      fluid[CR_F1] = -Fc1;
+      fluid[CR_F2] = 0.0;
+      fluid[CR_F3] = 0.0;
+   }
+
+} // FUNCTION : UserBC
 #endif // #if ( MODEL == HYDRO  &&  defined CR_TWOMOMENT )
 
 
@@ -828,35 +750,11 @@ void Init_TestProb_Hydro_CR_Streaming()
 // spherical-shell refinement (see Flag_CR_Streaming())
    Flag_User_Ptr                     = Flag_CR_Streaming;
 
-// the bottleneck test injects CRs through a user boundary condition on the -x face
-   if ( CR_Streaming_Test == CR_TEST_BOTTLENECK_1D )
-   {
-      BC_User_Ptr                    = BottleneckBC;
-//    uniform B --> reuse SetBFieldIC() for the B ghost zones
-#     ifdef MHD
-      BC_BField_User_Ptr             = SetBFieldIC;
-#     endif
-   }
-
-// the Sec 4.2.2 shock test fixes the x ghost zones to the initial (inflow) state
-   if ( CR_Streaming_Test == CR_TEST_PAPER_SHOCK )
-   {
-      BC_User_Ptr                    = ShockBC;
-//    uniform B --> reuse SetBFieldIC() for the B ghost zones
-#     ifdef MHD
-      BC_BField_User_Ptr             = SetBFieldIC;
-#     endif
-   }
-
-// gradient-preserving CR outflow BC on the x faces
-   if ( CR_Streaming_GradOutflowBC )
-   {
-      BC_User_Ptr                    = GradOutflowBC;
-//    assume uniform B --> reuse SetBFieldIC() for the B ghost zones
-#     ifdef MHD
-      BC_BField_User_Ptr             = SetBFieldIC;
-#     endif
-   }
+// applied to the faces with OPT__BC_FLU_* = BC_FLU_USER
+   BC_User_Ptr                       = UserBC;
+#  ifdef MHD
+   BC_BField_User_Ptr                = SetBFieldIC;
+#  endif
 #  endif // #if ( MODEL == HYDRO  &&  defined CR_TWOMOMENT )
 
 

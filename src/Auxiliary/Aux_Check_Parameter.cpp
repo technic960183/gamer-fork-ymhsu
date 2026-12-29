@@ -2059,8 +2059,8 @@ void Aux_Check_Parameter()
       Aux_Error( ERROR_INFO, "OPT__LR_LIMITER == LR_LIMITER_EXTPRE is not supported for CR_TWOMOMENT !!\n" );
 
    if ( OPT__1ST_FLUX_CORR != FIRST_FLUX_CORR_NONE )
-      Aux_Error( ERROR_INFO, "The 1st-order flux correction re-updates CR fields with hydro-only 1st-order fluxes "
-                             "(no two-moment fluxes) !!\n" );
+      Aux_Error( ERROR_INFO, "OPT__1ST_FLUX_CORR is not supported for CR_TWOMOMENT since it re-updates CR fields "
+                             "with hydro-only fluxes !!\n" );
 
    for (int f=0; f<6; f++)
       if ( OPT__BC_FLU[f] == BC_FLU_REFLECTING  ||  OPT__BC_FLU[f] == BC_FLU_DIODE )
@@ -2069,8 +2069,12 @@ void Aux_Check_Parameter()
 // warning
 // ------------------------------
    if ( MPI_Rank == 0 ) {
-      if ( CR_CFL > 1.0 )
-         Aux_Message( stderr, "WARNING : CR_CFL (%14.7e) is not within the normal range (0...1] !!\n", CR_CFL );
+//    3D stability limit in the free-streaming regime is 1/sqrt(3)
+      if ( CR_CFL > 0.5 )
+         Aux_Message( stderr, "WARNING : CR_CFL (%14.7e) is not within the normal range (0...0.5] !!\n", CR_CFL );
+
+      if ( CR_SOURCE  &&  !CR_EC_SOURCE )
+         Aux_Message( stderr, "WARNING : CR_SOURCE without CR_EC_SOURCE takes the work done by CRs from the gas internal energy !!\n" );
    } // if ( MPI_Rank == 0 )
 
 #endif // ifdef CR_TWOMOMENT

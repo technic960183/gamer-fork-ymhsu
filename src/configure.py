@@ -710,8 +710,8 @@ def load_arguments( sys_setting : SystemSetting ):
 
     parser.add_argument( "--cr_two_moment", type=str2bool, metavar="BOOLEAN", gamer_name="CR_TWOMOMENT",
                          default=False,
-                         constraint={ True:{"mhd":True, "eos":["GAMMA"]} },
-                         help="Enable cosmic-ray two-moment method. Must enable <--mhd> and <--eos=GAMMA>.\n"
+                         constraint={ True:{"flu_scheme":"MHM_RP", "mhd":True, "eos":["GAMMA"], "dual":[NONE_STR]} },
+                         help="Enable the two-moment cosmic-ray transport. Must enable <--mhd>, disable <--dual>, and set <--flu_scheme=MHM_RP> and <--eos=GAMMA>.\n"
                        )
 
     # B. miscellaneous options

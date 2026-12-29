@@ -2069,8 +2069,12 @@ void Aux_Check_Parameter()
 // warning
 // ------------------------------
    if ( MPI_Rank == 0 ) {
-      if ( CR_CFL > 1.0 )
-         Aux_Message( stderr, "WARNING : CR_CFL (%14.7e) is not within the normal range (0...1] !!\n", CR_CFL );
+//    3D stability limit in the free-streaming regime is 1/sqrt(3)
+      if ( CR_CFL > 0.5 )
+         Aux_Message( stderr, "WARNING : CR_CFL (%14.7e) is not within the normal range (0...0.5] !!\n", CR_CFL );
+
+      if ( CR_SOURCE  &&  !CR_EC_SOURCE )
+         Aux_Message( stderr, "WARNING : CR_SOURCE without CR_EC_SOURCE takes the work done by CRs from the gas internal energy !!\n" );
    } // if ( MPI_Rank == 0 )
 
 #endif // ifdef CR_TWOMOMENT

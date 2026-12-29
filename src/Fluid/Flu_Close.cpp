@@ -433,6 +433,12 @@ bool Unphysical( const real Fluid[], const int CheckMode, const real Emag )
       return true;
 #  endif
 
+#  ifdef CR_TWOMOMENT
+   if (  !Aux_IsFinite(Fluid[CR_E ])  ||  !Aux_IsFinite(Fluid[CR_F1])  ||
+         !Aux_IsFinite(Fluid[CR_F2])  ||  !Aux_IsFinite(Fluid[CR_F3])  )
+      return true;
+#  endif
+
 #  ifndef BAROTROPIC_EOS
    if ( CheckMode == CheckMinEtot  &&  ( Fluid[ENGY] < (real)MIN_EINT || Fluid[ENGY] != Fluid[ENGY] )  )
       return true;

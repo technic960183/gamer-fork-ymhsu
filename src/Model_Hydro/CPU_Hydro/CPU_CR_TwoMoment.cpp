@@ -171,8 +171,10 @@ static void CR_UpdateStreaming_OneCell( const real Ec, const real rho,
 
 // compute streaming opacity (parallel to B):
 // sigma_adv = |B dot grad Pc| / (|B| * v_A * (4/3) * (1/vmax) * Ec)
-   if ( va > TINY_NUMBER && Ec > TINY_NUMBER ) {
-      sigma_adv = FABS(b_grad_pc) / ( btot * va * ((real)4.0/(real)3.0) * invlim * Ec );
+// --> check the denominator as well since it can underflow when Ec is close to TINY_NUMBER
+   const real denom = btot * va * ((real)4.0/(real)3.0) * invlim * Ec;
+   if ( va > TINY_NUMBER && Ec > TINY_NUMBER && denom > TINY_NUMBER ) {
+      sigma_adv = FABS(b_grad_pc) / denom;
    } else {
       sigma_adv = MicroPhy->CR_max_opacity;
    }

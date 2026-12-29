@@ -413,7 +413,7 @@ double CR_SIGMA_PERP;
 double CR_MAX_OPACITY;
 double CR_TAU_ASYM_LIM;
 double CR_TAUFACT;
-bool   CR_VEL_FLX_FLAG;
+int    CR_VEL_FLX_FLAG;
 double CR_CFL;
 #endif
 

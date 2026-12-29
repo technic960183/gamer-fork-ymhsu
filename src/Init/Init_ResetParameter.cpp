@@ -1340,6 +1340,15 @@ void Init_ResetParameter()
 // nothing yet
 #  endif // #ifdef COSMIC_RAY
 
+#  ifdef CR_TWOMOMENT
+   if ( CR_VEL_FLX_FLAG < 0 )
+   {
+      CR_VEL_FLX_FLAG = ( CR_SOURCE ) ? 1 : 0;
+
+      PRINT_RESET_PARA( CR_VEL_FLX_FLAG, FORMAT_INT, "to match CR_SOURCE" );
+   }
+#  endif // #ifdef CR_TWOMOMENT
+
 
 // convert to code units
 #  ifdef STAR_FORMATION

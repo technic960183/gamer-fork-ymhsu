@@ -166,7 +166,7 @@ CR_SIGMA_PERP                 1e8         # perpendicular to B, same units as CR
 CR_MAX_OPACITY                1e10        # Maximum opacity for cosmic-ray streaming [1e10]
 CR_TAU_ASYM_LIM               1e-3        # optical depth limit for asymptotic expansion [1e-3]
 CR_TAUFACT                    1.0         # tau factor for optical depth calculation [1.0]
-CR_VEL_FLX_FLAG               0           # add CR sound speed to v_diff [0]
+CR_VEL_FLX_FLAG              -1           # add CR sound speed to v_diff (<0=auto -> CR_SOURCE, 0=off, 1=on) [-1]
 CR_CFL                        0.3         # CFL safety factor for two-moment cosmic-ray [0.3]
 
 # fluid solver in HYDRO (MODEL==HYDRO only)

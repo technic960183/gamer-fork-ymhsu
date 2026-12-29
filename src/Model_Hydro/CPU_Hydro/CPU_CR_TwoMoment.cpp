@@ -272,22 +272,20 @@ static real CR_ComputeVdiff( const real sigma_adv,
    const real sigma_diff = MicroPhy->CR_sigma;
    const real sigma_diff_perp = MicroPhy->CR_sigma_perp;
 
-// compute B-field angles for rotation
+// compute B-field angles
    real sint, cost, sinp, cosp;
    CR_ComputeBFieldAngles( Bx, By, Bz, sint, cost, sinp, cosp );
 
-// In B-aligned frame: x parallel to B
+// In B-aligned frame: x parallel to B, y perpendicular to B
    real sigma_x = sigma_diff;
    real sigma_y = sigma_diff_perp;
-   real sigma_z = sigma_diff_perp;
 // if streaming is enabled: total sigma = combine sigma_diff with sigma_adv
    if ( MicroPhy->CR_stream ) {
       sigma_x = (real)1.0 / ( (real)1.0/sigma_diff + (real)1.0/sigma_adv );
       sigma_y = (real)1.0 / ( (real)1.0/sigma_diff_perp + (real)1.0/sigma_adv_perp );
-      sigma_z = (real)1.0 / ( (real)1.0/sigma_diff_perp + (real)1.0/sigma_adv_perp );
    }
 
-// compute tau and diffv for each B-aligned direction
+// compute tau and diffv along (x) and across (y) B
    real tau_x = MicroPhy->CR_taufact * sigma_x * dh;
    tau_x = tau_x * tau_x / ( (real)2.0 * edd );
    real diffv_x;
@@ -304,24 +302,16 @@ static real CR_ComputeVdiff( const real sigma_adv,
    else
       diffv_y = SQRT( ( (real)1.0 - EXP(-tau_y) ) / tau_y );
 
-   real tau_z = MicroPhy->CR_taufact * sigma_z * dh;
-   tau_z = tau_z * tau_z / ( (real)2.0 * edd );
-   real diffv_z;
-   if ( tau_z < MicroPhy->CR_tau_asym_lim )
-      diffv_z = SQRT( (real)1.0 - (real)0.5 * tau_z );
-   else
-      diffv_z = SQRT( ( (real)1.0 - EXP(-tau_z) ) / tau_z );
+// signal speeds are not vector components: vdiff_i^2 = v_para^2*b_i^2 + v_perp^2*(1-b_i^2), where b = B/|B|
+   const real v2_para = SQR( vmax*SQRT(edd)*diffv_x );
+   const real v2_perp = SQR( vmax*SQRT(edd)*diffv_y );
+   const real bx2     = SQR( sint*cosp );
+   const real by2     = SQR( sint*sinp );
+   const real bz2     = SQR( cost );
 
-   real vdiff_1 = vmax * SQRT(edd) * diffv_x;
-   real vdiff_2 = vmax * SQRT(edd) * diffv_y;
-   real vdiff_3 = vmax * SQRT(edd) * diffv_z;
-
-// rotate vdiff_1/2/3 from B-aligned frame to lab frame
-   InvRotateVec( sint, cost, sinp, cosp, vdiff_1, vdiff_2, vdiff_3 );
-
-   vdiff_1 = FABS( vdiff_1 );
-   vdiff_2 = FABS( vdiff_2 );
-   vdiff_3 = FABS( vdiff_3 );
+   real vdiff_1 = SQRT( v2_para*bx2 + v2_perp*( by2 + bz2 ) );
+   real vdiff_2 = SQRT( v2_para*by2 + v2_perp*( bx2 + bz2 ) );
+   real vdiff_3 = SQRT( v2_para*bz2 + v2_perp*( bx2 + by2 ) );
 
 // add CR sound speed if CR_VEL_FLX_FLAG is on
    if ( MicroPhy->CR_vel_flx_flag ) {

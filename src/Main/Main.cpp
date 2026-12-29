@@ -404,9 +404,9 @@ double CR_DIFF_MIN_B;
 
 // c. cosmic-ray two-moment
 #ifdef CR_TWOMOMENT
-bool CR_SOURCE;
-bool CR_STREAM;
-bool CR_EC_SOURCE;
+bool   CR_SOURCE;
+bool   CR_STREAM;
+bool   CR_EC_SOURCE;
 double CR_VMAX;
 double CR_SIGMA;
 double CR_SIGMA_PERP;

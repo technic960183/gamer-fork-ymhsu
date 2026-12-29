@@ -735,12 +735,6 @@ void Init_TestProb_Hydro_CR_Streaming()
    SetParameter();
 
 
-// procedure to enable a problem-specific function:
-// 1. define a user-specified function (example functions are given below)
-// 2. declare its function prototype on the top of this file
-// 3. set the corresponding function pointer below to the new problem-specific function
-// 4. enable the corresponding runtime option in "Input__Parameter"
-//    --> for instance, enable OPT__OUTPUT_USER for Output_User_Ptr
    Init_Function_User_Ptr            = SetGridIC;
 #  ifdef MHD
    Init_Function_BField_User_Ptr     = SetBFieldIC;

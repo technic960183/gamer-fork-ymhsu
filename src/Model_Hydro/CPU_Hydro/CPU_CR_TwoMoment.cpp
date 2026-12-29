@@ -93,9 +93,12 @@ static void InvRotateVec( const real sint, const real cost,
 // Description : Compute the rotation angles from B field direction
 //
 // Note        : 1. Same conventions as RotateVec and InvRotateVec
+//               2. B = 0 is treated as B along x
 //
 // Parameter   : Bx, By, Bz : magnetic field components
 //               sint, cost, sinp, cosp : output angles (see RotateVec)
+//
+// Reference   : Athena++ src/cr/cr.cpp DefaultOpacity()
 //-------------------------------------------------------------------------------------------------------
 GPU_DEVICE
 static void CR_ComputeBFieldAngles( const real Bx, const real By, const real Bz,
@@ -143,9 +146,9 @@ static void CR_ComputeBFieldAngles( const real Bx, const real By, const real Bz,
 //-------------------------------------------------------------------------------------------------------
 GPU_DEVICE
 static void CR_UpdateStreaming_OneCell( const real Ec, const real rho,
-                              const real Bx, const real By, const real Bz,
-                              const real grad_pc[3],
-                              real &sigma_adv, real v_adv[3], const MicroPhy_t *MicroPhy )
+                                        const real Bx, const real By, const real Bz,
+                                        const real grad_pc[3],
+                                              real &sigma_adv, real v_adv[3], const MicroPhy_t *MicroPhy )
 {
    const real invlim = (real)1.0 / MicroPhy->CR_vmax;
    const real bsq  = SQR(Bx) + SQR(By) + SQR(Bz);
@@ -189,7 +192,8 @@ static void CR_UpdateStreaming_OneCell( const real Ec, const real rho,
 //
 // Note        : 1. Invoke CR_UpdateStreaming_OneCell()
 //               2. Invoked by CR_TwoMomentFlux_HalfStep() and CR_TwoMomentFlux_FullStep()
-//               3. grad_pc is computed with central differences of CR pressure
+//               3. grad(Pc) is computed with central differences since the CR fluxes are not available yet
+//                  --> unlike CR_TwoMomentSource_Half/FullStep(), which use the flux divergence
 //                  --> the target cell must not be on the array boundary
 //               4. g_Var[] may be conserved (g_ConVar) or primitive (g_PriVar_Half): safe
 //                  because only DENS and CR_E are accessed
@@ -202,8 +206,6 @@ static void CR_UpdateStreaming_OneCell( const real Ec, const real rho,
 //               MicroPhy     : Microphysics object
 //
 // Return      : sigma_adv
-//
-// Reference   : Athena++ src/cr/cr.cpp DefaultOpacity()
 //-------------------------------------------------------------------------------------------------------
 GPU_DEVICE
 static real CR_ComputeOpacity( const real g_Var[][ CUBE(FLU_NXT) ],
@@ -245,9 +247,15 @@ static real CR_ComputeOpacity( const real g_Var[][ CUBE(FLU_NXT) ],
 
 //-------------------------------------------------------------------------------------------------------
 // Function    : CR_ComputeVdiff
-// Description : Compute the cell-centered diffusion velocity (v_diff) along a given direction
+// Description : Compute the cell-centered diffusive signal speed (vdiff) of the CR fluxes along a given direction
 //
-// Note        : 1. Invoked by CR_TwoMomentFlux_HalfStep() and CR_TwoMomentFlux_FullStep()
+// Note        : 1. The speeds along and across B are computed separately, and they are then rotated to
+//                  the lab frame as a tensor
+//               2. The speeds decrease with the optical depth of a cell, which is scaled by CR_taufact
+//                  --> larger CR_taufact gives less numerical dissipation
+//               3. CR_vel_flx_flag adds the CR sound speed
+//                  --> avoids vanishing numerical dissipation when CRs are locked to the gas by a large opacity
+//               4. Invoked by CR_TwoMomentFlux_HalfStep() and CR_TwoMomentFlux_FullStep()
 //
 // Parameter   : sigma_adv   : streaming opacity (parallel to B)
 //               Bx, By, Bz  : cell-centered magnetic field components
@@ -257,9 +265,9 @@ static real CR_ComputeOpacity( const real g_Var[][ CUBE(FLU_NXT) ],
 //               fdir        : flux direction (0/1/2 = x/y/z)
 //               MicroPhy    : Microphysics object
 //
-// Return      : v_diff along the specified direction (fdir)
+// Return      : vdiff along the specified direction (fdir)
 //
-// Reference   : Athena++ src/cr/integrators/cr_transport.cpp CRIntegrator::CalculateFluxes()
+// Reference   : Optical depth in Note 2 is based on Athena++ src/cr/integrators/cr_transport.cpp
 //-------------------------------------------------------------------------------------------------------
 GPU_DEVICE
 static real CR_ComputeVdiff( const real sigma_adv,
@@ -281,13 +289,14 @@ static real CR_ComputeVdiff( const real sigma_adv,
 // In B-aligned frame: x parallel to B, y perpendicular to B
    real sigma_x = sigma_diff;
    real sigma_y = sigma_diff_perp;
-// if streaming is enabled: total sigma = combine sigma_diff with sigma_adv
+// if streaming is enabled: combine sigma_diff and sigma_adv into the total sigma
    if ( MicroPhy->CR_stream ) {
       sigma_x = (real)1.0 / ( (real)1.0/sigma_diff + (real)1.0/sigma_adv );
       sigma_y = (real)1.0 / ( (real)1.0/sigma_diff_perp + (real)1.0/sigma_adv_perp );
    }
 
-// compute tau and diffv along (x) and across (y) B
+// compute tau and diffv along (x) and across (y) B:
+// tau = (CR_taufact*sigma*dh)^2 / (2*edd), diffv = sqrt( (1-exp(-tau))/tau ) ~ sqrt( 1-0.5*tau ) for small tau
    real tau_x = MicroPhy->CR_taufact * sigma_x * dh;
    tau_x = tau_x * tau_x / ( (real)2.0 * edd );
    real diffv_x;
@@ -304,7 +313,8 @@ static real CR_ComputeVdiff( const real sigma_adv,
    else
       diffv_y = SQRT( ( (real)1.0 - EXP(-tau_y) ) / tau_y );
 
-// signal speeds are not vector components: vdiff_i^2 = v_para^2*b_i^2 + v_perp^2*(1-b_i^2), where b = B/|B|
+// rotate the speeds to the lab frame as a tensor:
+// vdiff_i^2 = v_para^2*b_i^2 + v_perp^2*(1-b_i^2), where b = B/|B|
    const real v2_para = SQR( vmax*SQRT(edd)*diffv_x );
    const real v2_perp = SQR( vmax*SQRT(edd)*diffv_y );
    const real bx2     = SQR( sint*cosp );
@@ -315,7 +325,8 @@ static real CR_ComputeVdiff( const real sigma_adv,
    real vdiff_2 = SQRT( v2_para*by2 + v2_perp*( bx2 + bz2 ) );
    real vdiff_3 = SQRT( v2_para*bz2 + v2_perp*( bx2 + by2 ) );
 
-// add CR sound speed if CR_VEL_FLX_FLAG is on
+// add CR sound speed if CR_VEL_FLX_FLAG is on:
+// cr_sound = sqrt( (4/3)*Pc/rho ), where Pc = Ec/3
    if ( MicroPhy->CR_vel_flx_flag ) {
       const real cr_sound = SQRT( ((real)4.0/(real)9.0) * Ec / rho );
       vdiff_1 += cr_sound;
@@ -339,8 +350,8 @@ static real CR_ComputeVdiff( const real sigma_adv,
 // Parameter   : Ec_L/R      : CR energy density (left/right)
 //               Fc_L/R[3]   : reduced CR flux Fc/vmax (left/right)
 //               v_L/R       : gas velocity along flux direction (left/right)
-//               vdiff_L/R   : diffusion velocity (left/right)
-//               vmax        : effective speed of light
+//               vdiff_L/R   : diffusive signal speed (left/right)
+//               vmax        : reduced speed of light
 //               fdir        : flux direction (0/1/2 = x/y/z)
 //               flux_E      : output flux for CR energy
 //               flux_F[3]   : output flux for CR flux components
@@ -363,7 +374,7 @@ static void CR_ComputeHLLEFlux( const real Ec_L, const real Ec_R,
    const real edd23 = (real)0.0;
 
 // compute wave speeds
-   const real meanadv  = (real)0.5 * ( v_L + v_R );
+   const real meanadv   = (real)0.5 * ( v_L + v_R );
    const real meandiffv = (real)0.5 * ( vdiff_L + vdiff_R );
 
    real al = FMIN( meanadv - meandiffv, v_L - vdiff_L );
@@ -381,12 +392,12 @@ static void CR_ComputeHLLEFlux( const real Ec_L, const real Ec_R,
    real fl_e, fr_e;
    real fl_f1, fr_f1, fl_f2, fr_f2, fl_f3, fr_f3;
 
-// energy equation flux: vmax * F_c - b * E_c
+// energy equation flux: vmax*Fc - b*Ec, where b = bm/bp for the left/right state
    fl_e = vmax * Fc_L[fdir] - bm * Ec_L;
    fr_e = vmax * Fc_R[fdir] - bp * Ec_R;
 
 // flux equation fluxes depend on direction
-   if ( fdir == 0 ) {       // x-direction (CRF1)
+   if ( fdir == 0 ) {       // x-direction (CR_F1)
       fl_f1 = vmax * edd   * Ec_L - bm * Fc_L[0];
       fr_f1 = vmax * edd   * Ec_R - bp * Fc_R[0];
 
@@ -396,7 +407,7 @@ static void CR_ComputeHLLEFlux( const real Ec_L, const real Ec_R,
       fl_f3 = vmax * edd13 * Ec_L - bm * Fc_L[2];
       fr_f3 = vmax * edd13 * Ec_R - bp * Fc_R[2];
    }
-   else if ( fdir == 1 ) {  // y-direction (CRF2)
+   else if ( fdir == 1 ) {  // y-direction (CR_F2)
       fl_f1 = vmax * edd12 * Ec_L - bm * Fc_L[0];
       fr_f1 = vmax * edd12 * Ec_R - bp * Fc_R[0];
 
@@ -406,7 +417,7 @@ static void CR_ComputeHLLEFlux( const real Ec_L, const real Ec_R,
       fl_f3 = vmax * edd23 * Ec_L - bm * Fc_L[2];
       fr_f3 = vmax * edd23 * Ec_R - bp * Fc_R[2];
    }
-   else {                   // z-direction (CRF3)
+   else {                   // z-direction (CR_F3)
       fl_f1 = vmax * edd13 * Ec_L - bm * Fc_L[0];
       fr_f1 = vmax * edd13 * Ec_R - bp * Fc_R[0];
 
@@ -433,10 +444,9 @@ static void CR_ComputeHLLEFlux( const real Ec_L, const real Ec_R,
 
 //-------------------------------------------------------------------------------------------------------
 // Function    : CR_TwoMomentFlux_HalfStep
-//
 // Description : Compute the half-step CR two-moment HLLE fluxes
 //
-// Note        : 1. Donor-cell reconstruction, since Athena++ forces it at VL2 stage 1
+// Note        : 1. Donor-cell reconstruction, as for the gas in Hydro_RiemannPredict_Flux()
 //               2. vdiff is evaluated at cell centers
 //               3. Overwrites g_Flux_Half[CR_*] computed by Hydro_RiemannPredict_Flux()
 //
@@ -447,8 +457,6 @@ static void CR_ComputeHLLEFlux( const real Ec_L, const real Ec_R,
 //               MicroPhy    : Microphysics object
 //
 // Return      : g_Flux_Half[CR_*]
-//
-// Reference   : Athena++ src/cr/integrators/cr_transport.cpp, cr_flux.cpp
 //-------------------------------------------------------------------------------------------------------
 GPU_DEVICE
 void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
@@ -547,14 +555,12 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
       } // CGPU_LOOP( idx, size_i*size_j*size_k )
    } // for (int d=0; d<3; d++)
 
-
 } // FUNCTION : CR_TwoMomentFlux_HalfStep
 
 
 
 //-------------------------------------------------------------------------------------------------------
 // Function    : CR_TwoMomentFlux_FullStep
-//
 // Description : Compute the full-step CR two-moment HLLE fluxes
 //
 // Note        : 1. Fluxes are computed from reconstructed left/right states
@@ -569,14 +575,12 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
 //               MicroPhy      : Microphysics object
 //
 // Return      : g_FC_Flux[CR_*]
-//
-// Reference   : Athena++ src/cr/integrators/cr_transport.cpp, cr_flux.cpp
 //-------------------------------------------------------------------------------------------------------
 GPU_DEVICE
 void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_VAR) ],
-                                 const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
-                                       real g_FC_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
-                                 const int NFlux, const real dh, const MicroPhy_t *MicroPhy )
+                                const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
+                                      real g_FC_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
+                                const int NFlux, const real dh, const MicroPhy_t *MicroPhy )
 {
    const int  didx_fc[3]   = { 1, N_FC_VAR, SQR(N_FC_VAR) };
    const int  didx_pvar[3] = { 1, N_HF_VAR, SQR(N_HF_VAR) };
@@ -686,14 +690,12 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
 
 //-------------------------------------------------------------------------------------------------------
 // Function    : CR_TwoMomentSource_HalfStep
-//
 // Description : Apply implicit source term update for CR two-moment equations at half-step
 //
 // Note        : 1. Invoked by Hydro_RiemannPredict() after the flux-divergence update
 //               2. Gas rho/momentum are taken from the post-flux OneCell[]
 //               3. Applies the gas back-reaction when CR_source is on
 //               4. The ec_source term uses grad(Pc) from g_Flux_Half, velocity from t^n g_ConVar_In
-//                  (= Athena++ stage-1 pre-stage w)
 //               5. Rotation uses the half-step B in OneCell[MAG_OFFSET+*]
 //               6. sigma_adv and v_adv use grad(Pc) from g_Flux_Half, Ec and rho at t^n, and B at the half step
 //
@@ -710,14 +712,14 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
 //
 // Return      : OneCell[] (modified CR and gas fields)
 //
-// Reference   : Athena++ src/cr/integrators/cr_source.cpp, cr_transport.cpp
+// Reference   : Based on Athena++ src/cr/integrators/cr_source.cpp
 //-------------------------------------------------------------------------------------------------------
 GPU_DEVICE
 void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
-                            const real g_ConVar_In[][ CUBE(FLU_NXT) ],
-                            const real g_Flux_Half[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
-                            const int idx_in, const int idx_flux, const int didx_flux[3],
-                            const real dt, const real dh, const real MinDens, const MicroPhy_t *MicroPhy )
+                                  const real g_ConVar_In[][ CUBE(FLU_NXT) ],
+                                  const real g_Flux_Half[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
+                                  const int idx_in, const int idx_flux, const int didx_flux[3],
+                                  const real dt, const real dh, const real MinDens, const MicroPhy_t *MicroPhy )
 {
 // CR parameters
    const real vmax   = MicroPhy->CR_vmax;
@@ -776,7 +778,7 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
       vtot3 += v_adv[2];
    }
 
-// 6. save original CR energy and flux for the floor check and gas back-reaction
+// 6. save the original CR energy and flux for steps 12 and 13
    const real ec_old  = ec;
    const real fc1_old = fc1;
    const real fc2_old = fc2;
@@ -887,7 +889,7 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
       OneCell[MOMZ] += -( newfr3 - fc3_old ) * invlim;
 
 //    energy change = -(new_Ec - old_Ec)
-//    --> CR energy lost goes to gas thermal energy
+//    --> CR energy lost goes to gas total energy
       real new_eg = OneCell[ENGY] - ( new_ec - ec_old );
       if ( new_eg < (real)0.0 )
          new_eg = OneCell[ENGY];
@@ -911,16 +913,13 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
 
 //-------------------------------------------------------------------------------------------------------
 // Function    : CR_TwoMomentSource_FullStep
-//
 // Description : Apply implicit source term update for CR two-moment equations at full-step
 //
 // Note        : 1. Invoked by CPU_FluidSolver_MHM() after Hydro_FullStepUpdate()
-//               2. Gas rho/momentum are taken from the post-flux g_Flu_Array_Out[]
+//               2. Gas rho/momentum are taken from the post-flux g_Output[]
 //               3. Applies the gas back-reaction when CR_source is on
 //               4. The ec_source term uses grad(Pc) from g_Flux, velocity from half-step g_PriVar_Half
-//                  (= Athena++ stage-2 pre-stage w)
 //               5. Rotation uses the half-step B in g_PriVar_Half[MAG_OFFSET+*]
-//                  (= Athena++ stage-2 b_angle)
 //               6. sigma_adv and v_adv use grad(Pc) from g_Flux, and Ec, rho, and B at the half step
 //
 // Parameter   : g_PriVar_Half : Array storing the input cell-centered half-step primitive variables
@@ -933,13 +932,13 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
 //
 // Return      : g_Output[] (modified CR and gas fields)
 //
-// Reference   : Athena++ src/cr/integrators/cr_source.cpp, cr_transport.cpp
+// Reference   : Based on Athena++ src/cr/integrators/cr_source.cpp
 //-------------------------------------------------------------------------------------------------------
 GPU_DEVICE
 void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
-                                      real g_Output[][ CUBE(PS2) ],
-                                const real g_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
-                                const real dt, const real dh, const real MinDens, const MicroPhy_t *MicroPhy )
+                                        real g_Output[][ CUBE(PS2) ],
+                                  const real g_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
+                                  const real dt, const real dh, const real MinDens, const MicroPhy_t *MicroPhy )
 {
    const int  didx_flux[3] = { 1, N_FL_FLUX, SQR(N_FL_FLUX) };
 
@@ -1017,7 +1016,7 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
          vtot3 += v_adv[2];
       }
 
-//    6. save original CR energy and flux for the floor check and gas back-reaction
+//    6. save the original CR energy and flux for steps 12 and 13
       const real ec_old  = ec;
       const real fc1_old = fc1;
       const real fc2_old = fc2;
@@ -1127,7 +1126,7 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
          g_Output[MOMZ][idx_out] += -( newfr3 - fc3_old ) * invlim;
 
 //       energy change = -(new_Ec - old_Ec)
-//       --> CR energy lost goes to gas thermal energy
+//       --> CR energy lost goes to gas total energy
          real new_eg = g_Output[ENGY][idx_out] - ( new_ec - ec_old );
          if ( new_eg < (real)0.0 )
             new_eg = g_Output[ENGY][idx_out];

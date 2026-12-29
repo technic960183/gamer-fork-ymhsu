@@ -322,7 +322,7 @@ void Init_Load_Parameter()
    ReadPara->Add( "CR_DIFF_MIN_B",              &CR_DIFF_MIN_B,                   0.0,             NoMin_double,  NoMax_double   );
 #  endif
 
-# ifdef CR_TWOMOMENT
+#  ifdef CR_TWOMOMENT
    ReadPara->Add( "CR_SOURCE",                  &CR_SOURCE,                       false,           Useless_bool,  Useless_bool   );
    ReadPara->Add( "CR_STREAM",                  &CR_STREAM,                       true,            Useless_bool,  Useless_bool   );
    ReadPara->Add( "CR_EC_SOURCE",               &CR_EC_SOURCE,                    true,            Useless_bool,  Useless_bool   );
@@ -334,7 +334,7 @@ void Init_Load_Parameter()
    ReadPara->Add( "CR_TAUFACT",                 &CR_TAUFACT,                      1.0,             0.0,           NoMax_double   );
    ReadPara->Add( "CR_VEL_FLX_FLAG",            &CR_VEL_FLX_FLAG,                -1,               NoMin_int,     1              );
    ReadPara->Add( "CR_CFL",                     &CR_CFL,                          0.3,             Eps_double,    NoMax_double   );
-# endif
+#  endif
 
 // fluid solvers in HYDRO
 #  if ( MODEL == HYDRO )

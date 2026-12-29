@@ -12,6 +12,7 @@
 #    8 = converging flows         : velocity +/-FlowV on the two sides of x = Pos
 #
 # --> test 2 needs a heavy gas (e.g. Rho0 = 1e8) because the circular B field is not in force balance
+# --> test 4 needs OPT__BC_FLU_XM = 4, OPT__BC_FLU_XP != 4, and a box containing the cloud at x = Pos
 # --> test 8 needs OPT__BC_FLU_XM/XP = 4
 # --> r is measured from the box center; its dimensionality is set by CR_Streaming_Ndim
 # --> "auto" defaults depend on CR_Streaming_Test; the values are listed after each parameter
@@ -23,7 +24,8 @@ CR_Streaming_Dir           0              # flow/profile/wave axis and default B
                                           #    0/1/2 = x/y/z; 3 = (1,1,1) (test 6 only) [0]
 CR_Streaming_BC           -1              # BC of the faces with OPT__BC_FLU_*=4 (all tests) [auto: 2 for test 4, else 0]
                                           #    0 = initial condition
-                                          #    1 = gradient-preserving CR outflow on the x faces (sets OPT__BC_FLU_XM/XP=4)
+                                          #    1 = gradient-preserving CR outflow on the x faces (sets OPT__BC_FLU_XM/XP=4);
+                                          #        needs CR_SOURCE=0 and a uniform gas
                                           #    2 = Ec = CR_Streaming_Ec1 and reflected Fc on the -x face
 #CR_Streaming_B_theta      90.0           # polar angle of B from +z (deg) (all tests but 2/6)     [auto: along Dir]
 #CR_Streaming_B_phi        45.0           # azimuthal angle of B from +x (deg) (all tests but 2/6) [auto: along Dir]

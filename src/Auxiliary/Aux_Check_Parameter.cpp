@@ -1162,7 +1162,7 @@ void Aux_Check_Parameter()
    if ( FLU_GHOST_SIZE > 4  &&  MPI_Rank == 0 )
       Aux_Message( stderr, "WARNING : please set \"%s\" in \"%s\" for higher performance !!\n",
                    "FLU_GHOST_SIZE = 4", "MHM_RP scheme + PPM reconstruction + non-EXTPRE limiter" );
-#  endif // #ifdef CR_TWOMOMENT  ... else ...
+#  endif // #ifdef CR_TWOMOMENT ... else ...
 
 #  endif // #if ( LR_SCHEME == PPM )
 
@@ -2077,7 +2077,7 @@ void Aux_Check_Parameter()
          Aux_Message( stderr, "WARNING : CR_SOURCE without CR_EC_SOURCE takes the work done by CRs from the gas internal energy !!\n" );
    } // if ( MPI_Rank == 0 )
 
-#endif // ifdef CR_TWOMOMENT
+#endif // #ifdef CR_TWOMOMENT
 
 
    if ( MPI_Rank == 0 )    Aux_Message( stdout, "Aux_Check_Parameter ... done\n" );

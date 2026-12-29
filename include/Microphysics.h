@@ -19,16 +19,16 @@
 //                CR_diff_coeff_perp   magnetic field (runtime parameters: CR_DIFF_PARA, CR_DIFF_PERP)
 //                CR_diff_min_b      : minimum magnetic field for enabling diffusion (runtime parameter: CR_DIFF_MIN_B)
 //
-//                CR_source          : Flag for enabling cosmic-ray source terms (runtime parameter: CR_SOURCE)
+//                CR_source          : Flag for enabling the CR back-reaction on the gas (runtime parameter: CR_SOURCE)
 //                CR_stream          : Flag for enabling cosmic-ray streaming (runtime parameter: CR_STREAM)
 //                CR_Ec_source       : Flag for including the CR energy source term (runtime parameter: CR_EC_SOURCE)
-//                CR_vmax            : Maximum velocity (Vm, effective speed of light) (runtime parameter: CR_VMAX)
-//                CR_sigma           : Parallel opacity in code-unit = Vm*CR_SIGMA (runtime parameter: CR_SIGMA)
-//                CR_sigma_perp      : Perpendicular opacity in code-unit = Vm*CR_SIGMA_PERP (runtime parameter: CR_SIGMA_PERP)
-//                CR_max_opacity     : Maximum opacity (runtime parameter: CR_MAX_OPACITY)
+//                CR_vmax            : Maximum CR speed (Vm, reduced speed of light) (runtime parameter: CR_VMAX)
+//                CR_sigma           : Parallel opacity used by the solver = CR_VMAX*CR_SIGMA (runtime parameter: CR_SIGMA)
+//                CR_sigma_perp      : Perpendicular opacity used by the solver = CR_VMAX*CR_SIGMA_PERP (runtime parameter: CR_SIGMA_PERP)
+//                CR_max_opacity     : Maximum opacity, same unit as CR_sigma (not multiplied by CR_VMAX) (runtime parameter: CR_MAX_OPACITY)
 //                CR_tau_asym_lim    : Optical depth limit for asymptotic expansion (runtime parameter: CR_TAU_ASYM_LIM)
 //                CR_taufact         : Tau factor for optical depth calculation (runtime parameter: CR_TAUFACT)
-//                CR_vel_flx_flag    : Flag for adding CR sound speed to v_diff (runtime parameter: CR_VEL_FLX_FLAG)
+//                CR_vel_flx_flag    : Flag for adding CR sound speed to the diffusive signal speed (runtime parameter: CR_VEL_FLX_FLAG)
 //
 // Method      :  None --> It seems that CUDA does not support functions in a struct
 //-------------------------------------------------------------------------------------------------------

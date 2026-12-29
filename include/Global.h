@@ -443,6 +443,7 @@ extern int    CR_VEL_FLX_FLAG;
 extern double CR_CFL;
 #endif
 
+
 // 3. CPU (host) arrays for transferring data between CPU and GPU
 // ============================================================================================================
 extern real       (*h_Flu_Array_F_In [2])[FLU_NIN ][ CUBE(FLU_NXT) ];

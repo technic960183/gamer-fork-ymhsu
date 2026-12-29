@@ -336,8 +336,8 @@
 # ifdef CR_TWOMOMENT
 // two-moment cosmic-ray fields (Jiang & Oh 2018):
 //    CR_E      : CR energy density Ec
-//    CR_F1/2/3 : REDUCED CR energy flux Fc/CR_VMAX (same convention as Athena++'s u_cr(1:3));
-//                multiply by CR_VMAX to get the physical flux
+//    CR_F1/2/3 : reduced CR energy flux Fc/CR_VMAX
+//                --> multiply by CR_VMAX to get the physical flux
 #  define CR_E                ( PASSIVE_NEXT_IDX3 )
 #  define CR_F1               ( CR_E - 1          )
 #  define CR_F2               ( CR_F1 - 1         )
@@ -397,7 +397,7 @@
 #  define FLUX_CR_F3       ( FLUX_CR_F2 - 1  )
 #  define FLUX_NEXT_IDX4   ( FLUX_CR_F3 - 1  )
 # else
-#  define FLUX_NEXT_IDX4   ( FLUX_NEXT_IDX3     )
+#  define FLUX_NEXT_IDX4   ( FLUX_NEXT_IDX3  )
 # endif
 
 #endif // #if ( NCOMP_PASSIVE > 0 )

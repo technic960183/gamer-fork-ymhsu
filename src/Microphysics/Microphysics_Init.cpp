@@ -39,7 +39,7 @@ void Microphysics_Init()
    MicroPhy.CR_Ec_source       = CR_EC_SOURCE;
    MicroPhy.CR_vmax            = CR_VMAX;
 // input CR_SIGMA/CR_SIGMA_PERP are the physical inverse-diffusion coefficients sigma' of Jiang & Oh (2018)
-// with the diffusivity D = 1/(3*sigma'), while the two-moment solver uses the code-unit opacity Vm*sigma'
+// with the diffusivity kappa = 1/(3*sigma'), while the two-moment solver uses the opacity CR_VMAX*sigma'
    MicroPhy.CR_sigma           = CR_SIGMA      * CR_VMAX;
    MicroPhy.CR_sigma_perp      = CR_SIGMA_PERP * CR_VMAX;
    MicroPhy.CR_max_opacity     = CR_MAX_OPACITY;

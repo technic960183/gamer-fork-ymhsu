@@ -357,6 +357,7 @@ static real CR_ComputeVdiff( const real sigma_adv,
 //               flux_F[3]   : output flux for CR flux components
 //
 // Reference   : Athena++ src/cr/integrators/cr_flux.cpp CRIntegrator::CRFlux()
+//               --> except for the lower limit of the wave speeds
 //-------------------------------------------------------------------------------------------------------
 GPU_DEVICE
 static void CR_ComputeHLLEFlux( const real Ec_L, const real Ec_R,
@@ -379,6 +380,12 @@ static void CR_ComputeHLLEFlux( const real Ec_L, const real Ec_R,
 
    real al = FMIN( meanadv - meandiffv, v_L - vdiff_L );
    real ar = FMAX( meanadv + meandiffv, v_R + vdiff_R );
+
+// keep at least the diffusion speed in both directions
+// --> when the gas moves about as fast as vdiff or faster, v-vdiff and v+vdiff give a flux that takes mostly or
+//     only the upstream state; its diffusive part then lags the local gradient of CR_E and amplifies odd-even noise
+   al = FMIN( al, -meandiffv );
+   ar = FMAX( ar,  meandiffv );
 
 // clamp to the max CR signal speed vmax*sqrt(edd)
    const real sqrt_edd = SQRT( edd );

@@ -265,7 +265,7 @@ double Mis_GetTimeStep( const int lv, const double dTime_SyncFaLv, const double 
 // =============================================================================================================
 #  ifdef CR_TWOMOMENT
    dTime[NdTime] = dTime_dt * CR_CFL * amr->dh[lv] / CR_VMAX;
-   sprintf( dTime_Name[NdTime++], "%s", "CR_Stream" );
+   sprintf( dTime_Name[NdTime++], "%s", "CR_TwoMoment" );
 
 // when fluid is frozen, disable this criterion by resetting it to a huge value
    if ( OPT__FREEZE_FLUID )   dTime[NdTime-1] = HUGE_NUMBER;
